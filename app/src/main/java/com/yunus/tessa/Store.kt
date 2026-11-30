@@ -54,6 +54,7 @@ object Store {
     fun ensureChannels(ctx: Context) {
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel("bridge", "Bağlantı", NotificationManager.IMPORTANCE_MIN))
+        nm.createNotificationChannel(NotificationChannel("transfer", "Aktarım ilerlemesi", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel("incoming", "Gelen dosyalar", NotificationManager.IMPORTANCE_DEFAULT))
     }
 

@@ -47,6 +47,7 @@ object Net {
 
     class Item(val id: String, val name: String, val mime: String, val size: Long)
     class AuthException : IOException("eşleşme geçersiz")
+    class CancelledException : IOException("iptal edildi")
 
     private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
@@ -192,12 +193,24 @@ object Net {
         }
     }
 
-    fun upload(host: String, token: String, name: String, file: File) {
+    fun upload(host: String, token: String, name: String, file: File, onProgress: ((Long) -> Unit)? = null) {
         val c = open(host, "/upload?name=${enc(name)}", "POST", token, 120000)
         c.doOutput = true
         c.setFixedLengthStreamingMode(file.length())
         try {
-            c.outputStream.use { out -> file.inputStream().use { it.copyTo(out, 65536) } }
+            c.outputStream.use { out ->
+                file.inputStream().use { inp ->
+                    val buf = ByteArray(65536)
+                    var sent = 0L
+                    while (true) {
+                        val n = inp.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        sent += n
+                        onProgress?.invoke(sent)
+                    }
+                }
+            }
             check(c)
         } finally {
             c.disconnect()
@@ -223,31 +236,49 @@ object Sender {
         Handler(Looper.getMainLooper()).post { Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show() }
     }
 
-    /** (ad, geçici dosya) çiftlerini PC'ye yollar, sonra geçici dosyaları siler. */
+    /** (ad, geçici dosya) çiftlerini PC'ye yollar, sonra geçici dosyaları siler. 100 MB üstünde ilerleme gösterir. */
     fun sendFiles(ctx: Context, files: List<Pair<String, File>>) {
         val token = Prefs.token(ctx)
         var host: String? = Net.resolveHost(ctx)
         var ok = 0
         var err: String? = null
+        var anyBig = false
         for ((name, f) in files) {
+            val big = f.length() >= Xfer.BIG
+            if (big) anyBig = true
             try {
                 var h = host ?: throw IOException("PC bulunamadı (Tessa açık mı, aynı ağda mısınız?)")
+                val progress: (Long) -> Unit = { sent ->
+                    if (Xfer.cancel) throw Net.CancelledException()
+                    Xfer.update(ctx, sent)
+                }
+                val cb: ((Long) -> Unit)? = if (big) progress else null
+                if (big) Xfer.begin(ctx, true, name, f.length())
                 try {
-                    Net.upload(h, token, name, f)
+                    Net.upload(h, token, name, f, cb)
                 } catch (e: Net.AuthException) {
+                    throw e
+                } catch (e: Net.CancelledException) {
                     throw e
                 } catch (e: IOException) {
                     h = Net.resolveHost(ctx) ?: throw e
                     host = h
-                    Net.upload(h, token, name, f)
+                    if (big) Xfer.begin(ctx, true, name, f.length())
+                    Net.upload(h, token, name, f, cb)
                 }
+                if (big) Xfer.finish(ctx, true, "")
                 ok++
+            } catch (e: Net.CancelledException) {
+                err = "iptal edildi"
+                if (big) Xfer.finish(ctx, false, "İptal edildi")
             } catch (e: Exception) {
                 err = e.message ?: e.toString()
+                if (big) Xfer.finish(ctx, false, "Gönderilemedi")
             } finally {
                 f.delete()
             }
         }
+        if (anyBig) return
         if (err == null) toast(ctx, "PC'ye gönderildi ($ok)") else toast(ctx, "Gönderilemedi: $err")
     }
 }

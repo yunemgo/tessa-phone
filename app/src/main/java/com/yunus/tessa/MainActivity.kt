@@ -30,7 +30,7 @@ class MainActivity : Activity() {
     private val refresh = object : Runnable {
         override fun run() {
             update()
-            handler.postDelayed(this, 1000)
+            handler.postDelayed(this, 500)
         }
     }
 
@@ -45,6 +45,13 @@ class MainActivity : Activity() {
     private val cText = 0xFFF4F3FF.toInt()
     private val cSub = 0xFFA5A3C2.toInt()
     private lateinit var dotView: View
+    private lateinit var txCard: LinearLayout
+    private lateinit var txTitle: TextView
+    private lateinit var txName: TextView
+    private lateinit var txInfo: TextView
+    private lateinit var txBar: android.widget.ProgressBar
+    private lateinit var txClose: TextView
+    private lateinit var txCancel: Button
 
     private fun shape(color: Int, radiusDp: Int): android.graphics.drawable.GradientDrawable {
         val g = android.graphics.drawable.GradientDrawable()
@@ -139,6 +146,39 @@ class MainActivity : Activity() {
         st.addView(statusView)
         col.addView(card(st))
 
+        // Büyük dosya aktarımı (100 MB ve üstü): başlık + çarpı, ad, çubuk, bilgi, iptal
+        val txHead = LinearLayout(this)
+        txHead.orientation = LinearLayout.HORIZONTAL
+        txHead.gravity = Gravity.CENTER_VERTICAL
+        txTitle = label("", 15f, true)
+        txTitle.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        txClose = TextView(this)
+        txClose.text = "\u2715"
+        txClose.textSize = 16f
+        txClose.setTextColor(cSub)
+        txClose.gravity = Gravity.CENTER
+        txClose.background = shape(cField, 16)
+        txClose.layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
+        txClose.setOnClickListener { Xfer.clear(this) }
+        txHead.addView(txTitle)
+        txHead.addView(txClose)
+        txName = label("", 12f, false, cSub)
+        txName.maxLines = 1
+        txName.ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+        txBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        txBar.max = 1000
+        txBar.progressTintList = android.content.res.ColorStateList.valueOf(cAccent)
+        txBar.progressBackgroundTintList = android.content.res.ColorStateList.valueOf(cField)
+        txBar.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(10)).also {
+            it.topMargin = dp(8)
+            it.bottomMargin = dp(4)
+        }
+        txInfo = label("", 12f, false, cSub)
+        txCancel = button("İptal") { Xfer.cancel = true }
+        txCard = card(txHead, txName, txBar, txInfo, txCancel)
+        txCard.visibility = View.GONE
+        col.addView(txCard)
+
         // Eşleştirme
         codeInput = inputField("Eşleşme kodu", InputType.TYPE_CLASS_NUMBER, 24f)
         codeInput.gravity = Gravity.CENTER
@@ -206,6 +246,18 @@ class MainActivity : Activity() {
         statusView.text = if (!paired) "Eşleşmedi" else State.status
         val on = paired && State.online
         dotView.background = shape(if (on) 0xFF7BE0A4.toInt() else 0xFFFFC857.toInt(), 6)
+
+        val xs = Xfer.state
+        txCard.visibility = if (xs == 0) View.GONE else View.VISIBLE
+        if (xs != 0) {
+            txTitle.text = Xfer.title()
+            txName.text = Xfer.name
+            txBar.progress = if (xs == 2) 1000 else (Xfer.fraction() * 1000).toInt()
+            txInfo.text = if (xs == 1) Xfer.info() else ""
+            txInfo.visibility = if (xs == 1) View.VISIBLE else View.GONE
+            txClose.visibility = if (xs == 1) View.GONE else View.VISIBLE
+            txCancel.visibility = if (xs == 1) View.VISIBLE else View.GONE
+        }
     }
 
     private fun closeApp() {

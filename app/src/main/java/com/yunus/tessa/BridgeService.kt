@@ -22,6 +22,8 @@ class BridgeService : Service() {
 
     companion object {
         const val ACTION_STOP = "com.yunus.tessa.STOP"
+        const val ACTION_CANCEL = "com.yunus.tessa.CANCEL"
+        const val ACTION_DISMISS = "com.yunus.tessa.DISMISS"
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -52,6 +54,16 @@ class BridgeService : Service() {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_CANCEL) {
+            Xfer.cancel = true
+            if (!running) stopSelf()
+            return if (running) START_STICKY else START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_DISMISS) {
+            Xfer.clear(this)
+            if (!running) stopSelf()
+            return if (running) START_STICKY else START_NOT_STICKY
         }
         Store.ensureChannels(this)
         val n = notification("Başlıyor...")
@@ -157,10 +169,27 @@ class BridgeService : Service() {
             return
         }
         var saved: android.net.Uri? = null
-        Net.download(host, token, item.id) { input ->
-            saved = Store.save(this, item.name, item.mime, input)
+        val big = item.size >= Xfer.BIG
+        if (big) Xfer.begin(this, false, item.name, item.size)
+        try {
+            Net.download(host, token, item.id) { input ->
+                val src: java.io.InputStream = if (big) CountingInput(this, input) else input
+                saved = Store.save(this, item.name, item.mime, src)
+            }
+        } catch (e: Net.CancelledException) {
+            // Kullanıcı iptal etti: PC'deki kopya da düşsün, tekrar denenmesin
+            try {
+                Net.ack(host, token, item.id)
+            } catch (x: Exception) {
+            }
+            Xfer.finish(this, false, "İptal edildi")
+            return
+        } catch (e: Exception) {
+            if (big) Xfer.finish(this, false, "Kesildi, yeniden denenecek")
+            throw e
         }
         val u = saved ?: throw IOException("kaydedilemedi")
+        if (big) Xfer.finish(this, true, "")
         Store.notifyReceived(this, item.name, item.mime, u)
         done.add(item.id)
         if (done.size > 200) done.remove(done.first())

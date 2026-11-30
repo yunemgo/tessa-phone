@@ -68,8 +68,12 @@ class ShareActivity : Activity() {
             for (u in uris) {
                 try {
                     var name: String? = null
-                    ctx.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                        if (c.moveToFirst()) name = c.getString(0)
+                    var size = -1L
+                    ctx.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) {
+                            name = c.getString(0)
+                            if (!c.isNull(1)) size = c.getLong(1)
+                        }
                     }
                     if (name.isNullOrBlank()) {
                         val mime = ctx.contentResolver.getType(u)
@@ -77,11 +81,34 @@ class ShareActivity : Activity() {
                         name = "dosya_" + System.currentTimeMillis() + (if (ext != null) ".$ext" else "")
                     }
                     val tmp = File(ctx.cacheDir, "share_" + System.nanoTime())
+                    val big = size >= Xfer.BIG
+                    if (big) Xfer.begin(ctx, true, name!!, size, true)
+                    var cancelled = false
                     ctx.contentResolver.openInputStream(u)?.use { input ->
-                        tmp.outputStream().use { o -> input.copyTo(o, 65536) }
+                        tmp.outputStream().use { o ->
+                            val buf = ByteArray(65536)
+                            var copied = 0L
+                            while (true) {
+                                if (big && Xfer.cancel) {
+                                    cancelled = true
+                                    break
+                                }
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                o.write(buf, 0, n)
+                                copied += n
+                                if (big) Xfer.update(ctx, copied)
+                            }
+                        }
+                    }
+                    if (cancelled) {
+                        tmp.delete()
+                        Xfer.finish(ctx, false, "İptal edildi")
+                        continue
                     }
                     if (tmp.exists()) out.add(Pair(name!!, tmp))
                 } catch (e: Exception) {
+                    if (Xfer.state == 1 && Xfer.preparing) Xfer.finish(ctx, false, "Hazırlanamadı")
                 }
             }
             return out
