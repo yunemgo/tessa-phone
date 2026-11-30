@@ -1,0 +1,253 @@
+package com.yunus.tessa
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.NetworkInterface
+import java.net.SocketTimeoutException
+import java.net.URL
+import java.net.URLEncoder
+import java.util.Collections
+
+/** Kalıcı ayarlar: eşleşme anahtarı ve son bilinen PC adresi. */
+object Prefs {
+    private fun sp(c: Context) = c.getSharedPreferences("tessa", Context.MODE_PRIVATE)
+    fun token(c: Context): String = sp(c).getString("token", "") ?: ""
+    fun host(c: Context): String = sp(c).getString("host", "") ?: ""
+    fun pcName(c: Context): String = sp(c).getString("pc", "PC") ?: "PC"
+    fun savePair(c: Context, host: String, token: String, pc: String) {
+        sp(c).edit().putString("host", host).putString("token", token).putString("pc", pc).apply()
+    }
+    fun setHost(c: Context, host: String) {
+        sp(c).edit().putString("host", host).apply()
+    }
+    fun clear(c: Context) {
+        sp(c).edit().clear().apply()
+    }
+}
+
+/** Ekranda gösterilen anlık durum. */
+object State {
+    @Volatile var status: String = "Başlamadı"
+    @Volatile var online: Boolean = false
+}
+
+object Net {
+    const val HTTP_PORT = 53330
+    const val UDP_PORT = 53331
+
+    class Item(val id: String, val name: String, val mime: String, val size: Long)
+    class AuthException : IOException("eşleşme geçersiz")
+
+    private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+
+    /** Ağda yayın (broadcast) yaparak Tessa çalışan PC'leri bulur. */
+    fun discover(timeoutMs: Int = 2000): List<String> {
+        val found = LinkedHashSet<String>()
+        var sock: DatagramSocket? = null
+        try {
+            val sk = DatagramSocket()
+            sock = sk
+            sk.broadcast = true
+            sk.soTimeout = 300
+            val msg = "TESSA?".toByteArray()
+            val targets = ArrayList<InetAddress>()
+            targets.add(InetAddress.getByName("255.255.255.255"))
+            try {
+                val nis = NetworkInterface.getNetworkInterfaces()
+                if (nis != null) {
+                    for (ni in Collections.list(nis)) {
+                        if (!ni.isUp || ni.isLoopback) continue
+                        for (ia in ni.interfaceAddresses) {
+                            val b = ia.broadcast
+                            if (b != null) targets.add(b)
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+            }
+            val end = System.currentTimeMillis() + timeoutMs
+            var lastSend = 0L
+            val buf = ByteArray(256)
+            while (System.currentTimeMillis() < end) {
+                if (System.currentTimeMillis() - lastSend > 500) {
+                    for (t in targets) {
+                        try {
+                            sk.send(DatagramPacket(msg, msg.size, t, UDP_PORT))
+                        } catch (e: Exception) {
+                        }
+                    }
+                    lastSend = System.currentTimeMillis()
+                }
+                try {
+                    val p = DatagramPacket(buf, buf.size)
+                    sk.receive(p)
+                    val s = String(p.data, 0, p.length)
+                    val h = p.address.hostAddress
+                    if (s.startsWith("TESSA|") && h != null) found.add(h)
+                } catch (e: SocketTimeoutException) {
+                }
+            }
+        } catch (e: Exception) {
+        } finally {
+            try {
+                sock?.close()
+            } catch (e: Exception) {
+            }
+        }
+        return found.toList()
+    }
+
+    private fun open(host: String, path: String, method: String, token: String?, readMs: Int): HttpURLConnection {
+        val c = URL("http://$host:$HTTP_PORT$path").openConnection() as HttpURLConnection
+        c.requestMethod = method
+        c.connectTimeout = 4000
+        c.readTimeout = readMs
+        c.useCaches = false
+        if (!token.isNullOrEmpty()) c.setRequestProperty("X-Token", token)
+        return c
+    }
+
+    private fun check(c: HttpURLConnection) {
+        val code = c.responseCode
+        if (code == 401) throw AuthException()
+        if (code < 200 || code > 299) throw IOException("HTTP $code")
+    }
+
+    fun ping(host: String): Boolean {
+        return try {
+            val c = open(host, "/ping", "GET", null, 1500)
+            c.connectTimeout = 1500
+            val ok = c.responseCode == 200
+            c.disconnect()
+            ok
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** Eşleşir; (token, pcAdı) döner. Kod yanlışsa IOException("Kod yanlış"). */
+    fun pair(host: String, code: String, deviceName: String): Pair<String, String> {
+        val c = open(host, "/pair?code=${enc(code)}&name=${enc(deviceName)}", "POST", null, 8000)
+        c.doOutput = true
+        c.setFixedLengthStreamingMode(0)
+        try {
+            c.outputStream.close()
+            val rc = c.responseCode
+            if (rc == 403) throw IOException("Kod yanlış")
+            if (rc < 200 || rc > 299) throw IOException("HTTP $rc")
+            val j = JSONObject(c.inputStream.bufferedReader().readText())
+            return Pair(j.getString("token"), j.optString("pc", host))
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** PC'de tablete gönderilecek dosya var mı? Yoksa en çok ~25 sn bekler (uzun bekleme). */
+    fun poll(host: String, token: String): List<Item> {
+        val c = open(host, "/poll", "GET", token, 40000)
+        try {
+            check(c)
+            val j = JSONObject(c.inputStream.bufferedReader().readText())
+            val a = j.getJSONArray("items")
+            val list = ArrayList<Item>()
+            for (i in 0 until a.length()) {
+                val o = a.getJSONObject(i)
+                list.add(Item(o.getString("id"), o.getString("name"), o.optString("mime", "application/octet-stream"), o.optLong("size", -1)))
+            }
+            return list
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    fun download(host: String, token: String, id: String, sink: (InputStream) -> Unit) {
+        val c = open(host, "/file/$id", "GET", token, 30000)
+        try {
+            check(c)
+            c.inputStream.use { sink(it) }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    fun ack(host: String, token: String, id: String) {
+        val c = open(host, "/ack/$id", "POST", token, 8000)
+        c.doOutput = true
+        c.setFixedLengthStreamingMode(0)
+        try {
+            c.outputStream.close()
+            check(c)
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    fun upload(host: String, token: String, name: String, file: File) {
+        val c = open(host, "/upload?name=${enc(name)}", "POST", token, 120000)
+        c.doOutput = true
+        c.setFixedLengthStreamingMode(file.length())
+        try {
+            c.outputStream.use { out -> file.inputStream().use { it.copyTo(out, 65536) } }
+            check(c)
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** Kayıtlı adres çalışıyorsa onu, değilse ağda arayıp bulduğunu döner. */
+    fun resolveHost(ctx: Context): String? {
+        val saved = Prefs.host(ctx)
+        if (saved.isNotEmpty() && ping(saved)) return saved
+        for (h in discover()) {
+            if (ping(h)) {
+                Prefs.setHost(ctx, h)
+                return h
+            }
+        }
+        return null
+    }
+}
+
+object Sender {
+    fun toast(ctx: Context, msg: String) {
+        Handler(Looper.getMainLooper()).post { Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show() }
+    }
+
+    /** (ad, geçici dosya) çiftlerini PC'ye yollar, sonra geçici dosyaları siler. */
+    fun sendFiles(ctx: Context, files: List<Pair<String, File>>) {
+        val token = Prefs.token(ctx)
+        var host: String? = Net.resolveHost(ctx)
+        var ok = 0
+        var err: String? = null
+        for ((name, f) in files) {
+            try {
+                var h = host ?: throw IOException("PC bulunamadı (Tessa açık mı, aynı ağda mısınız?)")
+                try {
+                    Net.upload(h, token, name, f)
+                } catch (e: Net.AuthException) {
+                    throw e
+                } catch (e: IOException) {
+                    h = Net.resolveHost(ctx) ?: throw e
+                    host = h
+                    Net.upload(h, token, name, f)
+                }
+                ok++
+            } catch (e: Exception) {
+                err = e.message ?: e.toString()
+            } finally {
+                f.delete()
+            }
+        }
+        if (err == null) toast(ctx, "PC'ye gönderildi ($ok)") else toast(ctx, "Gönderilemedi: $err")
+    }
+}

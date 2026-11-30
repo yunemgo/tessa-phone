@@ -1,0 +1,90 @@
+package com.yunus.tessa
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
+import android.widget.Toast
+import java.io.File
+
+/** Paylaş menüsünden "Tessa" seçilince dosyaları PC'ye yollar; ekranda hiçbir şey göstermez. */
+class ShareActivity : Activity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        if (Prefs.token(this).isEmpty()) {
+            Toast.makeText(this, "Önce Tessa'yı açıp PC ile eşleştir", Toast.LENGTH_LONG).show()
+            startActivity(Intent(this, MainActivity::class.java))
+            finish()
+            return
+        }
+
+        val uris = ArrayList<Uri>()
+        if (intent.action == Intent.ACTION_SEND) {
+            val u = streamExtra()
+            if (u != null) uris.add(u)
+        } else if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            uris.addAll(streamListExtra())
+        }
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+
+        Toast.makeText(this, "PC'ye gönderiliyor...", Toast.LENGTH_SHORT).show()
+        val app = applicationContext
+        Thread {
+            // Paylaşım izni etkinlik açıkken geçerli: önce hepsini kopyala, sonra kapat
+            val files = copyUris(app, uris).toMutableList()
+            if (uris.isEmpty() && !text.isNullOrBlank()) {
+                val f = File(app.cacheDir, "share_" + System.nanoTime() + ".txt")
+                f.writeText(text)
+                files.add(Pair("Not_" + System.currentTimeMillis() + ".txt", f))
+            }
+            runOnUiThread { finish() }
+            if (files.isNotEmpty()) Sender.sendFiles(app, files)
+        }.start()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun streamExtra(): Uri? =
+        if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        else intent.getParcelableExtra(Intent.EXTRA_STREAM)
+
+    @Suppress("DEPRECATION")
+    private fun streamListExtra(): List<Uri> {
+        val l: ArrayList<Uri>? =
+            if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            else intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+        return l ?: emptyList()
+    }
+
+    companion object {
+        /** URI'leri önbelleğe kopyalar, (görünen ad, dosya) listesi döner. */
+        fun copyUris(ctx: Context, uris: List<Uri>): List<Pair<String, File>> {
+            val out = ArrayList<Pair<String, File>>()
+            for (u in uris) {
+                try {
+                    var name: String? = null
+                    ctx.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) name = c.getString(0)
+                    }
+                    if (name.isNullOrBlank()) {
+                        val mime = ctx.contentResolver.getType(u)
+                        val ext = if (mime != null) MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) else null
+                        name = "dosya_" + System.currentTimeMillis() + (if (ext != null) ".$ext" else "")
+                    }
+                    val tmp = File(ctx.cacheDir, "share_" + System.nanoTime())
+                    ctx.contentResolver.openInputStream(u)?.use { input ->
+                        tmp.outputStream().use { o -> input.copyTo(o, 65536) }
+                    }
+                    if (tmp.exists()) out.add(Pair(name!!, tmp))
+                } catch (e: Exception) {
+                }
+            }
+            return out
+        }
+    }
+}
