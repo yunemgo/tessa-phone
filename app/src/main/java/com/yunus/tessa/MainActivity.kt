@@ -36,68 +36,149 @@ class MainActivity : Activity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    private fun label(text: String, size: Float, bold: Boolean = false): TextView {
+    // Tessa Win ile aynı lavanta koyu tema
+    private val cBg = 0xFF1B1A2B.toInt()
+    private val cCard = 0xFF26243D.toInt()
+    private val cField = 0xFF322F4F.toInt()
+    private val cAccent = 0xFFB9A5FF.toInt()
+    private val cOnAccent = 0xFF1B1A2B.toInt()
+    private val cText = 0xFFF4F3FF.toInt()
+    private val cSub = 0xFFA5A3C2.toInt()
+    private lateinit var dotView: View
+
+    private fun shape(color: Int, radiusDp: Int): android.graphics.drawable.GradientDrawable {
+        val g = android.graphics.drawable.GradientDrawable()
+        g.setColor(color)
+        g.cornerRadius = dp(radiusDp).toFloat()
+        return g
+    }
+
+    private fun label(text: String, size: Float, bold: Boolean = false, color: Int = cText): TextView {
         val t = TextView(this)
         t.text = text
         t.textSize = size
+        t.setTextColor(color)
         if (bold) t.setTypeface(t.typeface, android.graphics.Typeface.BOLD)
-        t.setPadding(0, dp(6), 0, dp(6))
+        t.setPadding(0, dp(2), 0, dp(2))
         return t
     }
 
-    private fun button(text: String, onClick: () -> Unit): Button {
+    private fun card(vararg views: View): LinearLayout {
+        val c = LinearLayout(this)
+        c.orientation = LinearLayout.VERTICAL
+        c.background = shape(cCard, 22)
+        c.setPadding(dp(18), dp(16), dp(18), dp(16))
+        val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        lp.bottomMargin = dp(12)
+        c.layoutParams = lp
+        for (v in views) c.addView(v)
+        return c
+    }
+
+    private fun button(text: String, primary: Boolean = false, onClick: () -> Unit): Button {
         val b = Button(this)
         b.text = text
         b.isAllCaps = false
+        b.textSize = 15f
+        b.stateListAnimator = null
+        b.setTextColor(if (primary) cOnAccent else cText)
+        val bgc = if (primary) cAccent else cField
+        b.background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x33FFFFFF), shape(bgc, 16), null
+        )
+        b.minimumHeight = dp(48)
         b.setOnClickListener { onClick() }
+        val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        lp.topMargin = dp(8)
+        b.layoutParams = lp
         return b
+    }
+
+    private fun inputField(hint: String, type: Int, size: Float): EditText {
+        val e = EditText(this)
+        e.hint = hint
+        e.inputType = type
+        e.textSize = size
+        e.setTextColor(cText)
+        e.setHintTextColor(cSub)
+        e.background = shape(cField, 14)
+        e.setPadding(dp(14), dp(12), dp(14), dp(12))
+        val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        lp.topMargin = dp(8)
+        e.layoutParams = lp
+        return e
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = cBg
+        window.navigationBarColor = cBg
 
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
-        col.setPadding(dp(20), dp(24), dp(20), dp(24))
+        col.setPadding(dp(16), dp(28), dp(16), dp(24))
 
-        col.addView(label("Tessa Phone", 28f, true))
-        col.addView(label("Sürüm " + Updater.installed(this), 13f))
-        statusView = label("", 16f)
-        col.addView(statusView)
+        // Başlık
+        val head = LinearLayout(this)
+        head.orientation = LinearLayout.VERTICAL
+        head.setPadding(dp(6), 0, dp(6), dp(14))
+        head.addView(label("Tessa Phone", 28f, true))
+        head.addView(label("Sürüm " + Updater.installed(this), 12f, false, cSub))
+        col.addView(head)
 
-        col.addView(label("Eşleştirme", 18f, true))
-        col.addView(label("PC'de Tessa'yı aç, adaya tıkla, Ayarlar sekmesindeki 6 haneli kodu buraya yaz.", 14f))
+        // Durum
+        val st = LinearLayout(this)
+        st.orientation = LinearLayout.HORIZONTAL
+        st.gravity = Gravity.CENTER_VERTICAL
+        dotView = View(this)
+        dotView.layoutParams = LinearLayout.LayoutParams(dp(12), dp(12)).also { it.rightMargin = dp(12) }
+        dotView.background = shape(0xFFFFC857.toInt(), 6)
+        statusView = label("", 15f)
+        statusView.setPadding(0, 0, 0, 0)
+        st.addView(dotView)
+        st.addView(statusView)
+        col.addView(card(st))
 
-        codeInput = EditText(this)
-        codeInput.hint = "Eşleşme kodu"
-        codeInput.inputType = InputType.TYPE_CLASS_NUMBER
+        // Eşleştirme
+        codeInput = inputField("Eşleşme kodu", InputType.TYPE_CLASS_NUMBER, 24f)
         codeInput.gravity = Gravity.CENTER
-        codeInput.textSize = 24f
-        col.addView(codeInput)
-
-        ipInput = EditText(this)
-        ipInput.hint = "PC IP adresi (boş bırak, kendisi bulur)"
-        ipInput.inputType = InputType.TYPE_CLASS_PHONE
-        col.addView(ipInput)
-
-        col.addView(button("Eşleştir") { doPair() })
-        col.addView(label("", 6f))
-        col.addView(button("Dosya seç ve PC'ye gönder") { pickFiles() })
-        col.addView(button("Pil kısıtlamasını kaldır (önemli)") { batteryExemption() })
-        col.addView(button("Bağlantıyı yeniden başlat") { startBridge(true) })
-        col.addView(button("Güncellemeyi denetle") { checkUpdate(true) })
-
-        col.addView(label("Nasıl kullanılır", 18f, true))
+        ipInput = inputField("PC IP adresi (boş bırak, kendisi bulur)", InputType.TYPE_CLASS_PHONE, 14f)
         col.addView(
-            label(
-                "Tabletten PC'ye: herhangi bir uygulamada (Huawei Notlar, Galeri, Dosyalar...) Paylaş > Tessa.\n\n" +
-                    "PC'den tablete: dosyayı adaya bırak, ya da ekran görüntüsünü alıp Ctrl+V yap. " +
-                    "Görseller Galeri'de 'Tessa' albümüne, diğer dosyalar Dosyalar > İndirilenler > Tessa klasörüne iner.",
-                14f
+            card(
+                label("Eşleştirme", 17f, true),
+                label("PC'de Tessa Win'i aç, adaya tıkla, Ayarlar sekmesindeki 6 haneli kodu buraya yaz.", 13f, false, cSub),
+                codeInput,
+                ipInput,
+                button("Eşleştir", true) { doPair() }
+            )
+        )
+
+        // Eylemler
+        col.addView(
+            card(
+                button("Dosya seç ve PC'ye gönder", true) { pickFiles() },
+                button("Pil kısıtlamasını kaldır (önemli)") { batteryExemption() },
+                button("Bağlantıyı yeniden başlat") { startBridge(true) },
+                button("Güncellemeyi denetle") { checkUpdate(true) },
+                button("Uygulamayı kapat") { closeApp() }
+            )
+        )
+
+        // Bilgi
+        col.addView(
+            card(
+                label("Nasıl kullanılır", 17f, true),
+                label(
+                    "Tabletten PC'ye: herhangi bir uygulamada (Notlar, Galeri, Dosyalar...) Paylaş > Tessa.\n\n" +
+                        "PC'den tablete: dosyayı adaya bırak ya da ekran görüntüsünü alıp Ctrl+V yap. " +
+                        "Görseller Galeri'de 'Tessa' albümüne, diğer dosyalar Dosyalar > İndirilenler > Tessa klasörüne iner.",
+                    13f, false, cSub
+                )
             )
         )
 
         val sv = ScrollView(this)
+        sv.setBackgroundColor(cBg)
         sv.addView(col)
         setContentView(sv)
 
@@ -123,6 +204,16 @@ class MainActivity : Activity() {
     private fun update() {
         val paired = Prefs.token(this).isNotEmpty()
         statusView.text = if (!paired) "Eşleşmedi" else State.status
+        val on = paired && State.online
+        dotView.background = shape(if (on) 0xFF7BE0A4.toInt() else 0xFFFFC857.toInt(), 6)
+    }
+
+    private fun closeApp() {
+        try {
+            stopService(Intent(this, BridgeService::class.java))
+        } catch (e: Exception) {
+        }
+        finishAndRemoveTask()
     }
 
     private fun toastUi(m: String) {

@@ -20,13 +20,24 @@ class BridgeService : Service() {
     private var lastText = ""
     private val done = LinkedHashSet<String>()
 
+    companion object {
+        const val ACTION_STOP = "com.yunus.tessa.STOP"
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun notification(text: String): Notification {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
+        val stop = PendingIntent.getService(
+            this, 1,
+            Intent(this, BridgeService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        @Suppress("DEPRECATION")
         return Notification.Builder(this, "bridge")
+            .addAction(0, "Uygulamayı kapat", stop)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle("Tessa")
             .setContentText(text)
@@ -36,6 +47,12 @@ class BridgeService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            running = false
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
         Store.ensureChannels(this)
         val n = notification("Başlıyor...")
         if (Build.VERSION.SDK_INT >= 34) {
