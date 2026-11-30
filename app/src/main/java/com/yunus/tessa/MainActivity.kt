@@ -60,7 +60,8 @@ class MainActivity : Activity() {
         col.orientation = LinearLayout.VERTICAL
         col.setPadding(dp(20), dp(24), dp(20), dp(24))
 
-        col.addView(label("Tessa", 28f, true))
+        col.addView(label("Tessa Phone", 28f, true))
+        col.addView(label("Sürüm " + Updater.installed(this), 13f))
         statusView = label("", 16f)
         col.addView(statusView)
 
@@ -84,6 +85,7 @@ class MainActivity : Activity() {
         col.addView(button("Dosya seç ve PC'ye gönder") { pickFiles() })
         col.addView(button("Pil kısıtlamasını kaldır (önemli)") { batteryExemption() })
         col.addView(button("Bağlantıyı yeniden başlat") { startBridge(true) })
+        col.addView(button("Güncellemeyi denetle") { checkUpdate(true) })
 
         col.addView(label("Nasıl kullanılır", 18f, true))
         col.addView(
@@ -105,6 +107,7 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
         if (Prefs.token(this).isNotEmpty()) startBridge(false)
+        checkUpdate(false)
     }
 
     override fun onResume() {
@@ -120,6 +123,40 @@ class MainActivity : Activity() {
     private fun update() {
         val paired = Prefs.token(this).isNotEmpty()
         statusView.text = if (!paired) "Eşleşmedi" else State.status
+    }
+
+    private fun toastUi(m: String) {
+        runOnUiThread { Toast.makeText(this, m, Toast.LENGTH_LONG).show() }
+    }
+
+    private fun checkUpdate(manual: Boolean) {
+        val app = applicationContext
+        Thread {
+            val info = try {
+                Updater.latest()
+            } catch (e: Exception) {
+                null
+            }
+            if (info == null) {
+                if (manual) toastUi("Güncelleme denetlenemedi (internet var mı?)")
+                return@Thread
+            }
+            if (info.code <= Updater.installed(app)) {
+                if (manual) toastUi("Güncelsin (sürüm " + Updater.installed(app) + ")")
+                return@Thread
+            }
+            toastUi("Yeni sürüm " + info.code + " indiriliyor...")
+            try {
+                val f = Updater.download(app, info)
+                runOnUiThread {
+                    if (!Updater.install(this, f)) {
+                        Toast.makeText(this, "Tessa Phone için 'Bu kaynaktan yüklemeye izin ver'i aç, sonra Güncellemeyi denetle'ye tekrar bas", Toast.LENGTH_LONG).show()
+                    }
+                }
+            } catch (e: Exception) {
+                toastUi("İndirilemedi: " + (e.message ?: e.toString()))
+            }
+        }.start()
     }
 
     private fun startBridge(restart: Boolean) {

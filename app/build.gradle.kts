@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val vc = (project.findProperty("vc") as String?)?.toIntOrNull() ?: 1
+
 android {
     namespace = "com.yunus.tessa"
     compileSdk = 34
@@ -11,11 +13,21 @@ android {
         applicationId = "com.yunus.tessa"
         minSdk = 29
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = vc
+        versionName = "1.$vc"
     }
 
+    // Her derlemede aynı anahtarla imzala: telefon güncellemeyi eskinin üstüne kurabilsin
+    signingConfigs {
+        create("tessa") {
+            storeFile = file("tessa.jks")
+            storePassword = "tessa123"
+            keyAlias = "tessa"
+            keyPassword = "tessa123"
+        }
+    }
     buildTypes {
+        getByName("debug") { signingConfig = signingConfigs.getByName("tessa") }
         release { isMinifyEnabled = false }
     }
     compileOptions {
@@ -24,4 +36,6 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 }
-// Hiç dış kütüphane yok: uygulama küçük ve derlemesi sorunsuz
+dependencies {
+    implementation("androidx.core:core:1.12.0") // FileProvider (güncelleme kurulumu için)
+}
