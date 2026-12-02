@@ -37,9 +37,14 @@ class BridgeService : Service() {
             Intent(this, BridgeService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE
         )
+        // Doğrudan Activity açar (servis/receiver üzerinden değil): Android 12+ "trampoline" kısıtına takılmaz
+        val send = PendingIntent.getActivity(
+            this, 2, Intent(this, SendActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
         @Suppress("DEPRECATION")
         return Notification.Builder(this, "bridge")
             .addAction(0, "Uygulamayı kapat", stop)
+            .addAction(0, "Dosya gönder", send)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle("Tessa")
             .setContentText(text)
@@ -50,9 +55,9 @@ class BridgeService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            running = false
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            // Kullanıcı kapattı: uygulama tekrar açılana kadar (telefon açılışı dahil) kendiliğinden başlama
+            Prefs.setClosed(this, true)
+            shutdown(true)
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_CANCEL) {
@@ -77,6 +82,11 @@ class BridgeService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (Prefs.closed(this)) {
+            // Kullanıcı kapatmıştı ve uygulamayı açmadı: başlama (startForeground yukarıda zorunlu olduğu için çağrıldı)
+            shutdown(true)
+            return START_NOT_STICKY
+        }
         if (!running) {
             running = true
             try {
@@ -94,18 +104,47 @@ class BridgeService : Service() {
         return START_STICKY
     }
 
-    override fun onDestroy() {
+    /** Döngüyü, bekleyen bağlantıyı ve WifiLock'u bırakır. Servis her durduğunda çağrılır. */
+    private fun stopWork() {
         running = false
-        worker?.interrupt()
+        Net.abortPoll()          // 40 sn'lik bekleyen poll'u hemen kes
+        worker?.interrupt()      // bekleme (sleep) varsa uyandır
+        worker = null
         try {
             wifiLock?.release()
         } catch (e: Exception) {
         }
+        wifiLock = null
         State.online = false
+    }
+
+    /**
+     * Servisi tamamen durdurur. [userClosed]: kullanıcı kapattı; süren aktarım iptal edilir ve
+     * bildirim çubuğunda hiçbir Tessa bildirimi kalmaz.
+     */
+    private fun shutdown(userClosed: Boolean) {
+        if (userClosed && Xfer.state == 1) Xfer.cancel = true
+        stopWork()
+        State.status = "Kapalı"
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        if (userClosed) {
+            try {
+                (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(1)
+            } catch (e: Exception) {
+            }
+            Xfer.clear(this)
+        }
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        stopWork()
         super.onDestroy()
     }
 
     private fun setStatus(text: String, online: Boolean) {
+        // Servis durduktan sonra döngüden gelen son hata bildirimi geri getirmesin
+        if (!running) return
         State.status = text
         State.online = online
         if (text != lastText) {
@@ -150,12 +189,17 @@ class BridgeService : Service() {
                 val items = Net.poll(h, token)
                 fails = 0
                 setStatus("Bağlı: " + Prefs.pcName(this), true)
-                for (item in items) receive(h, token, item)
+                for (item in items) {
+                    if (!running) break
+                    receive(h, token, item)
+                }
             } catch (e: Net.AuthException) {
+                if (!running) break
                 host = null
                 setStatus("Eşleşme geçersiz: uygulamayı açıp yeniden eşleştir", false)
                 pause(10000)
             } catch (e: Exception) {
+                if (!running) break   // kapat'a basıldı: kesilen bağlantı "koptu" sayılmaz, yeniden denenmez
                 host = null
                 fails++
                 setStatus("Bağlantı koptu, yeniden deneniyor...", false)
@@ -183,15 +227,21 @@ class BridgeService : Service() {
                 Net.ack(host, token, item.id)
             } catch (x: Exception) {
             }
-            Xfer.finish(this, false, "İptal edildi")
+            // Uygulama kapatıldıysa "İptal edildi" bildirimi de kalmasın
+            if (running) Xfer.finish(this, false, "İptal edildi") else Xfer.clear(this)
             return
         } catch (e: Exception) {
-            if (big) Xfer.finish(this, false, "Kesildi, yeniden denenecek")
+            if (big) {
+                if (running) Xfer.finish(this, false, "Kesildi, yeniden denenecek") else Xfer.clear(this)
+            }
             throw e
         }
         val u = saved ?: throw IOException("kaydedilemedi")
-        if (big) Xfer.finish(this, true, "")
-        Store.notifyReceived(this, item.name, item.mime, u)
+        if (big) {
+            if (running) Xfer.finish(this, true, "") else Xfer.clear(this)
+        }
+        // Dosya kaydedildi; uygulama kapatıldıysa bildirim çubuğuna bir şey koyma
+        if (running) Store.notifyReceived(this, item.name, item.mime, u)
         done.add(item.id)
         if (done.size > 200) done.remove(done.first())
         Net.ack(host, token, item.id)

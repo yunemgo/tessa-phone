@@ -44,6 +44,11 @@ object Prefs {
     fun setHost(c: Context, host: String) {
         sp(c).edit().putString("host", host).apply()
     }
+    /** Kullanıcı "Uygulamayı kapat"a bastı: uygulama açılana kadar servis kendiliğinden başlamaz (açılışta dahil). */
+    fun closed(c: Context): Boolean = sp(c).getBoolean("closed", false)
+    fun setClosed(c: Context, v: Boolean) {
+        sp(c).edit().putBoolean("closed", v).apply()
+    }
     fun clear(c: Context) {
         sp(c).edit().clear().apply()
     }
@@ -231,8 +236,20 @@ object Net {
     }
 
     /** PC'de tablete gönderilecek dosya var mı? Yoksa en çok ~25 sn bekler (uzun bekleme). */
+    /** Şu an bekleyen poll bağlantısı: "Uygulamayı kapat" anında kesebilsin diye. */
+    @Volatile private var pollConn: HttpURLConnection? = null
+
+    /** Bekleyen poll'u hemen keser (okuma hata verip döngü uyanır). */
+    fun abortPoll() {
+        try {
+            pollConn?.disconnect()
+        } catch (e: Exception) {
+        }
+    }
+
     fun poll(host: String, token: String): List<Item> {
         val c = open(host, "/poll", "GET", token, 40000)
+        pollConn = c
         try {
             check(c)
             val j = JSONObject(c.inputStream.bufferedReader().readText())
@@ -244,6 +261,7 @@ object Net {
             }
             return list
         } finally {
+            if (pollConn === c) pollConn = null
             c.disconnect()
         }
     }
@@ -335,7 +353,7 @@ object Sender {
             val big = f.length() >= Xfer.BIG
             if (big) anyBig = true
             try {
-                var h = host ?: throw IOException("PC bulunamadı (Tessa açık mı, aynı ağda mısınız?)")
+                var h = host ?: throw IOException("PC'ye ulaşılamadı. Tessa Win açık mı, telefonla PC aynı Wi-Fi'da mı?")
                 val progress: (Long) -> Unit = { sent ->
                     if (Xfer.cancel) throw Net.CancelledException()
                     Xfer.update(ctx, sent)
@@ -358,7 +376,8 @@ object Sender {
                 ok++
             } catch (e: Net.CancelledException) {
                 err = "iptal edildi"
-                if (big) Xfer.finish(ctx, false, "İptal edildi")
+                // "Uygulamayı kapat" ile iptal edildiyse bildirim çubuğunda Tessa bildirimi kalmasın
+                if (big) { if (Prefs.closed(ctx)) Xfer.clear(ctx) else Xfer.finish(ctx, false, "İptal edildi") }
             } catch (e: Exception) {
                 err = e.message ?: e.toString()
                 if (big) Xfer.finish(ctx, false, "Gönderilemedi")

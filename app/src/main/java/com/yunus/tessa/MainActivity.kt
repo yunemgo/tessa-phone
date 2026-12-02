@@ -263,9 +263,15 @@ class MainActivity : Activity() {
     }
 
     private fun closeApp() {
+        // Bildirimdeki "Uygulamayı kapat" ile aynı yol: döngü, bağlantı, WifiLock, aktarım ve bildirimler kapanır
+        Prefs.setClosed(this, true)
         try {
-            stopService(Intent(this, BridgeService::class.java))
+            startService(Intent(this, BridgeService::class.java).setAction(BridgeService.ACTION_STOP))
         } catch (e: Exception) {
+            try {
+                stopService(Intent(this, BridgeService::class.java))
+            } catch (x: Exception) {
+            }
         }
         finishAndRemoveTask()
     }
@@ -305,6 +311,7 @@ class MainActivity : Activity() {
     }
 
     private fun startBridge(restart: Boolean) {
+        Prefs.setClosed(this, false) // kullanıcı uygulamayı açtı: artık kendiliğinden başlayabilir
         try {
             if (restart) stopService(Intent(this, BridgeService::class.java))
             startForegroundService(Intent(this, BridgeService::class.java))
@@ -401,12 +408,5 @@ class MainActivity : Activity() {
         else sendPicked(uris, false)
     }
 
-    private fun sendPicked(uris: List<Uri>, pdf: Boolean) {
-        Toast.makeText(this, "PC'ye gönderiliyor...", Toast.LENGTH_SHORT).show()
-        val app = applicationContext
-        Thread {
-            val files = ShareActivity.copyUris(app, uris)
-            if (files.isNotEmpty()) Sender.sendFiles(app, files, pdf)
-        }.start()
-    }
+    private fun sendPicked(uris: List<Uri>, pdf: Boolean) = ShareActivity.copyAndSend(this, uris, null, pdf, false)
 }

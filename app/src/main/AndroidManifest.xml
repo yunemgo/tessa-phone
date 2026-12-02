@@ -48,6 +48,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Kalıcı bildirimdeki "Dosya gönder": dosya seçtirip PC'ye yollar, sonra kapanır -->
+        <activity
+            android:name=".SendActivity"
+            android:exported="false"
+            android:label="Dosya gönder (Tessa)"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <service
             android:name=".BridgeService"
             android:exported="false"

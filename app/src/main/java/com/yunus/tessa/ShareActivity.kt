@@ -39,21 +39,7 @@ class ShareActivity : Activity() {
         else send(uris, text, false)
     }
 
-    private fun send(uris: List<Uri>, text: String?, pdf: Boolean) {
-        Toast.makeText(this, "PC'ye gönderiliyor...", Toast.LENGTH_SHORT).show()
-        val app = applicationContext
-        Thread {
-            // Paylaşım izni etkinlik açıkken geçerli: önce hepsini kopyala, sonra kapat
-            val files = copyUris(app, uris).toMutableList()
-            if (uris.isEmpty() && !text.isNullOrBlank()) {
-                val f = File(app.cacheDir, "share_" + System.nanoTime() + ".txt")
-                f.writeText(text)
-                files.add(Pair("Not_" + System.currentTimeMillis() + ".txt", f))
-            }
-            runOnUiThread { finish() }
-            if (files.isNotEmpty()) Sender.sendFiles(app, files, pdf)
-        }.start()
-    }
+    private fun send(uris: List<Uri>, text: String?, pdf: Boolean) = copyAndSend(this, uris, text, pdf, true)
 
     @Suppress("DEPRECATION")
     private fun streamExtra(): Uri? =
@@ -69,6 +55,26 @@ class ShareActivity : Activity() {
     }
 
     companion object {
+        /**
+         * Ortak gönderme akışı (Paylaş menüsü, uygulama içi buton, bildirimdeki "Dosya gönder"):
+         * dosyaları önce önbelleğe kopyalar (okuma izni etkinlik açıkken geçerli), [finish] ise etkinliği kapatır,
+         * sonra Sender.sendFiles ile PC'ye yollar (100 MB üstünde ilerleme bildirimi dahil).
+         */
+        fun copyAndSend(act: Activity, uris: List<Uri>, text: String?, pdf: Boolean, finish: Boolean) {
+            Toast.makeText(act, "PC'ye gönderiliyor...", Toast.LENGTH_SHORT).show()
+            val app = act.applicationContext
+            Thread {
+                val files = copyUris(app, uris).toMutableList()
+                if (uris.isEmpty() && !text.isNullOrBlank()) {
+                    val f = File(app.cacheDir, "share_" + System.nanoTime() + ".txt")
+                    f.writeText(text)
+                    files.add(Pair("Not_" + System.currentTimeMillis() + ".txt", f))
+                }
+                if (finish) act.runOnUiThread { act.finish() }
+                if (files.isNotEmpty()) Sender.sendFiles(app, files, pdf)
+            }.start()
+        }
+
         /** Paylaşılan dosyanın görünen adı; ad yoksa türünden uzantı tahmin edilir (copyUris ile aynı mantık). */
         fun nameOf(ctx: Context, u: Uri): String {
             try {
