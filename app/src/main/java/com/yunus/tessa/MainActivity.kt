@@ -286,10 +286,12 @@ class MainActivity : Activity() {
             val info = try {
                 Updater.latest()
             } catch (e: Exception) {
-                null
+                // Gerçek sebebi göster (HTTP kodu, istek sınırı, bağlantı hatası)
+                if (manual) toastUi("Güncelleme denetlenemedi: " + (e.message ?: e.toString()))
+                return@Thread
             }
             if (info == null) {
-                if (manual) toastUi("Güncelleme denetlenemedi (internet var mı?)")
+                if (manual) toastUi("Güncelleme denetlenemedi: en yeni sürümde APK bulunamadı")
                 return@Thread
             }
             if (info.code <= Updater.installed(app)) {
