@@ -53,15 +53,22 @@ object Background {
             )
             m.contains("huawei") || m.contains("honor") -> Oem(
                 if (m.contains("honor")) "Honor" else "Huawei",
-                "Açılan Uygulama başlatma listesinde Tessa Phone'un anahtarını kapat (otomatik yönetim kapanır). " +
-                    "Çıkan pencerede Otomatik başlatma, İkincil başlatma ve Arka planda çalıştır'ın üçünü de aç.",
-                listOf(Button("Uygulama başlatma ayarını aç") { c ->
+                // Tarif yoldan bağımsız yazıldı: hangi sayfa açılırsa açılsın (MatePad 11.5'te başlatma sayfası
+                // açılamadı) kullanıcı Ayarlar'dan başlayarak yolu bulabilsin.
+                "Ayarlar → Pil → Uygulama başlatma → Tessa Phone anahtarını kapat → açılan pencerede üç anahtarı aç " +
+                    "(Otomatik başlatma, İkincil başlatma, Arka planda çalıştır).",
+                listOf(Button("Uygulama başlatma ayarını aç") { _ ->
                     listOf(
                         comp("com.hihonor.systemmanager", "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
                         comp("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
                         comp("com.huawei.systemmanager", "com.huawei.systemmanager.appcontrol.activity.StartupAppControlActivity"),
                         comp("com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"),
-                        appInfo(c)
+                        // Pil sayfası (Uygulama başlatma bunun içinde)
+                        comp("com.huawei.systemmanager", "com.huawei.systemmanager.power.ui.HwPowerManagerActivity"),
+                        comp("com.hihonor.systemmanager", "com.hihonor.systemmanager.power.ui.HwPowerManagerActivity"),
+                        Intent(Intent.ACTION_POWER_USAGE_SUMMARY),
+                        // Son çare: Ayarlar'ın kendisi (tarif buradan başlıyor)
+                        Intent(Settings.ACTION_SETTINGS)
                     )
                 })
             )
