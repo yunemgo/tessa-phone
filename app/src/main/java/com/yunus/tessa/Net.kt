@@ -270,8 +270,9 @@ object Net {
         }
     }
 
-    fun upload(host: String, token: String, name: String, file: File, onProgress: ((Long) -> Unit)? = null) {
-        val c = open(host, "/upload?name=${enc(name)}", "POST", token, 120000)
+    /** [pdf]: PC Office dosyasını PDF'e çevirsin ("pdf=1"). Eski PC sürümleri bu parametreyi yok sayar, orijinali kaydeder. */
+    fun upload(host: String, token: String, name: String, file: File, onProgress: ((Long) -> Unit)? = null, pdf: Boolean = false) {
+        val c = open(host, "/upload?name=${enc(name)}" + (if (pdf) "&pdf=1" else ""), "POST", token, 120000)
         c.doOutput = true
         c.setFixedLengthStreamingMode(file.length())
         try {
@@ -294,6 +295,11 @@ object Net {
         }
     }
 
+    private val officeExt = setOf("doc", "docx", "ppt", "pptx", "xls", "xlsx")
+
+    /** Word / PowerPoint / Excel dosyası mı (uzantıya göre)? */
+    fun isOffice(name: String): Boolean = officeExt.contains(name.substringAfterLast('.', "").lowercase())
+
     /** Kayıtlı adres çalışıyorsa onu, değilse ağda arayıp bulduğunu döner. */
     fun resolveHost(ctx: Context): String? {
         pin = Prefs.pin(ctx)
@@ -314,8 +320,11 @@ object Sender {
         Handler(Looper.getMainLooper()).post { Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show() }
     }
 
-    /** (ad, geçici dosya) çiftlerini PC'ye yollar, sonra geçici dosyaları siler. 100 MB üstünde ilerleme gösterir. */
-    fun sendFiles(ctx: Context, files: List<Pair<String, File>>) {
+    /**
+     * (ad, geçici dosya) çiftlerini PC'ye yollar, sonra geçici dosyaları siler. 100 MB üstünde ilerleme gösterir.
+     * [pdf]: Office dosyaları "pdf=1" ile gider, PC onları PDF'e çevirir (diğer dosyalar etkilenmez).
+     */
+    fun sendFiles(ctx: Context, files: List<Pair<String, File>>, pdf: Boolean = false) {
         Net.pin = Prefs.pin(ctx)
         val token = Prefs.token(ctx)
         var host: String? = Net.resolveHost(ctx)
@@ -334,7 +343,7 @@ object Sender {
                 val cb: ((Long) -> Unit)? = if (big) progress else null
                 if (big) Xfer.begin(ctx, true, name, f.length())
                 try {
-                    Net.upload(h, token, name, f, cb)
+                    Net.upload(h, token, name, f, cb, pdf && Net.isOffice(name))
                 } catch (e: Net.AuthException) {
                     throw e
                 } catch (e: Net.CancelledException) {
@@ -343,7 +352,7 @@ object Sender {
                     h = Net.resolveHost(ctx) ?: throw e
                     host = h
                     if (big) Xfer.begin(ctx, true, name, f.length())
-                    Net.upload(h, token, name, f, cb)
+                    Net.upload(h, token, name, f, cb, pdf && Net.isOffice(name))
                 }
                 if (big) Xfer.finish(ctx, true, "")
                 ok++
@@ -358,6 +367,7 @@ object Sender {
             }
         }
         if (anyBig) return
-        if (err == null) toast(ctx, "PC'ye gönderildi ($ok)") else toast(ctx, "Gönderilemedi: $err")
+        val anyPdf = pdf && files.any { Net.isOffice(it.first) }
+        if (err == null) toast(ctx, "PC'ye gönderildi ($ok)" + (if (anyPdf) " · PDF'e PC'de çevriliyor" else "")) else toast(ctx, "Gönderilemedi: $err")
     }
 }
