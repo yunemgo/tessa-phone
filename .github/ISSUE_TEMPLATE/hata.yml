@@ -1,0 +1,34 @@
+name: Hata bildirimi
+description: Tessa Phone'da bir şey çalışmıyor
+labels: [bug]
+body:
+  - type: input
+    id: surum
+    attributes:
+      label: Tessa Phone sürümü
+      description: Uygulamanın ana ekranında yazar (ör. v11)
+    validations:
+      required: true
+  - type: input
+    id: cihaz
+    attributes:
+      label: Telefon/tablet modeli ve Android sürümü
+      placeholder: Huawei MatePad 11.5, HarmonyOS 4 / Samsung A54, Android 14
+    validations:
+      required: true
+  - type: dropdown
+    id: ag
+    attributes:
+      label: Ağ türü
+      options: [Ev Wi-Fi, Telefon hotspot, Okul/iş Wi-Fi, Bilmiyorum]
+  - type: input
+    id: pc
+    attributes:
+      label: Tessa Win sürümü
+  - type: textarea
+    id: ne-oldu
+    attributes:
+      label: Ne yapmaya çalıştın, ne oldu?
+      description: Adım adım yaz. Ekran görüntüsünü buraya sürükleyebilirsin.
+    validations:
+      required: true
