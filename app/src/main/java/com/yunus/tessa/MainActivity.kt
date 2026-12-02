@@ -66,6 +66,10 @@ class MainActivity : Activity() {
     private lateinit var bgHideBtn: Button
     private var bgForce = false // kullanıcı butondan açtı: her şey tamam olsa da göster
 
+    // İlk açılış sırası: bildirim izni > arka plan penceresi > eşleştirme kartı
+    private lateinit var pairCard: LinearLayout
+    private var pairNext = false // "Ayarla" seçildi: arka plan ayarları bitince eşleştirmeye geç
+
     private fun shape(color: Int, radiusDp: Int): android.graphics.drawable.GradientDrawable {
         val g = android.graphics.drawable.GradientDrawable()
         g.setColor(color)
@@ -200,15 +204,18 @@ class MainActivity : Activity() {
         codeInput = inputField("Eşleşme kodu", InputType.TYPE_CLASS_NUMBER, 24f)
         codeInput.gravity = Gravity.CENTER
         ipInput = inputField("PC IP adresi (boş bırak, kendisi bulur)", InputType.TYPE_CLASS_PHONE, 14f)
-        col.addView(
-            card(
-                label("Eşleştirme", 17f, true),
-                label("PC'de Tessa Win'i aç, adaya tıkla, Ayarlar sekmesindeki 6 haneli kodu buraya yaz.", 13f, false, cSub),
-                codeInput,
-                ipInput,
-                button("Eşleştir", true) { doPair() }
-            )
+        pairCard = card(
+            label("Eşleştirme", 17f, true),
+            label(
+                "PC'de Tessa Win'i aç: ilk açılıştaki kurulum sihirbazı 6 haneli kodu büyük gösterir " +
+                    "(sonradan: adaya tıkla > Ayarlar). Kodu buraya yaz.",
+                13f, false, cSub
+            ),
+            codeInput,
+            ipInput,
+            button("Eşleştir", true) { doPair() }
         )
+        col.addView(pairCard)
 
         // Eylemler
         col.addView(
@@ -256,6 +263,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refreshBg() // ayarlardan dönünce kartı güncelle
+        if (pairNext && Background.allDone(this)) focusPairing() // arka plan ayarları bitti: sıradaki adım eşleştirme
         handler.post(refresh)
     }
 
@@ -358,9 +366,13 @@ class MainActivity : Activity() {
 
     /** İlk açılışta (mevcut kullanıcılar dahil) bir kez sorar. "Sonra" denirse pencere bir daha çıkmaz, kart üstte kalır. */
     private fun askBackgroundOnce() {
-        if (isFinishing || Prefs.bgAsked(this)) return
+        if (isFinishing) return
+        if (Prefs.bgAsked(this) || Background.allDone(this)) {
+            Prefs.setBgAsked(this)
+            focusPairing() // pencere yok: doğrudan eşleştirmeye
+            return
+        }
         Prefs.setBgAsked(this)
-        if (Background.allDone(this)) return
         android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Arka planda çalışma")
             .setMessage(
@@ -368,12 +380,27 @@ class MainActivity : Activity() {
                     "Bazı telefonlar pil tasarrufu için uygulamayı kapatıyor.\n\nŞimdi ayarlayalım mı? 1-2 dakika sürer."
             )
             .setPositiveButton("Ayarla") { _, _ ->
+                pairNext = true // ayarlar bitince (onResume) eşleştirme kartına geçilir
                 refreshBg()
                 scroll.post { scroll.smoothScrollTo(0, bgCard.top) }
                 if (!Background.ignoring(this)) Background.requestIgnore(this)
             }
-            .setNegativeButton("Sonra", null)
+            .setNegativeButton("Sonra") { _, _ -> focusPairing() }
+            .setOnCancelListener { focusPairing() }
             .show()
+    }
+
+    /** Eşleşmemişse eşleştirme kartına kaydırır, kod kutusunu seçer ve klavyeyi açar. */
+    private fun focusPairing() {
+        pairNext = false
+        if (isFinishing || Prefs.token(this).isNotEmpty() || !::pairCard.isInitialized) return
+        handler.postDelayed({
+            if (isFinishing) return@postDelayed
+            scroll.smoothScrollTo(0, pairCard.top)
+            codeInput.requestFocus()
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            imm.showSoftInput(codeInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }, 350)
     }
 
     override fun onPause() {
