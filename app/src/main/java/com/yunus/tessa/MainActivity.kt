@@ -207,8 +207,8 @@ class MainActivity : Activity() {
         pairCard = card(
             label("Eşleştirme", 17f, true),
             label(
-                "PC'de Tessa Win'i aç: ilk açılıştaki kurulum sihirbazı 6 haneli kodu büyük gösterir " +
-                    "(sonradan: adaya tıkla > Ayarlar). Kodu buraya yaz.",
+                "PC'de Tessa'nın kurulum sihirbazındaki ya da Ayarlar'daki " +
+                    "(adanın üstüne gel > sağ üstteki dişli) 6 haneli kodu yaz.",
                 13f, false, cSub
             ),
             codeInput,
