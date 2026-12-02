@@ -17,13 +17,37 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
-      - run: gradle --no-daemon assembleDebug -Pvc=${{ github.run_number }}
+      - name: Gizli imza anahtarini hazirla
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::KEYSTORE_BASE64 ve KEYSTORE_PASSWORD secret'lari tanimli degil. Repo Settings > Secrets and variables > Actions bolumunden ekle."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/tessa.pfx"
+          LIST=$(keytool -list -keystore "$RUNNER_TEMP/tessa.pfx" -storetype pkcs12 -storepass "$KEYSTORE_PASSWORD")
+          echo "$LIST" | grep -i "PrivateKeyEntry" || true
+          ALIAS=$(echo "$LIST" | grep -i "PrivateKeyEntry" | head -n1 | cut -d, -f1)
+          if [ -z "$ALIAS" ]; then
+            echo "::error::Anahtar dosyasinda ozel anahtar bulunamadi. Dosya ya da sifre yanlis."
+            exit 1
+          fi
+          echo "TESSA_KEY_ALIAS=$ALIAS" >> "$GITHUB_ENV"
+      - name: APK derle (imzali)
+        env:
+          TESSA_KEYSTORE: ${{ runner.temp }}/tessa.pfx
+          TESSA_KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: gradle --no-daemon assembleRelease -Pvc=${{ github.run_number }}
+      - name: APK dosyasini adlandir
+        run: cp app/build/outputs/apk/release/app-release.apk Tessa-Phone.apk
       - uses: actions/upload-artifact@v4
         with:
           name: Tessa-Phone-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: Tessa-Phone.apk
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ github.run_number }}
           name: Tessa Phone ${{ github.run_number }}
-          files: app/build/outputs/apk/debug/app-debug.apk
+          files: Tessa-Phone.apk

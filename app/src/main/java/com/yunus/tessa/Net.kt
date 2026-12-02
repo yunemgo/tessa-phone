@@ -11,6 +11,18 @@ import java.io.InputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.HttpURLConnection
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+import javax.net.ssl.HostnameVerifier
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocketFactory
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
 import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.SocketTimeoutException
@@ -24,8 +36,10 @@ object Prefs {
     fun token(c: Context): String = sp(c).getString("token", "") ?: ""
     fun host(c: Context): String = sp(c).getString("host", "") ?: ""
     fun pcName(c: Context): String = sp(c).getString("pc", "PC") ?: "PC"
-    fun savePair(c: Context, host: String, token: String, pc: String) {
-        sp(c).edit().putString("host", host).putString("token", token).putString("pc", pc).apply()
+    /** PC'nin TLS sertifikasının parmak izi (eşleşirken sabitlenir). */
+    fun pin(c: Context): String = sp(c).getString("pin", "") ?: ""
+    fun savePair(c: Context, host: String, token: String, pc: String, pin: String) {
+        sp(c).edit().putString("host", host).putString("token", token).putString("pc", pc).putString("pin", pin).apply()
     }
     fun setHost(c: Context, host: String) {
         sp(c).edit().putString("host", host).apply()
@@ -50,6 +64,66 @@ object Net {
     class CancelledException : IOException("iptal edildi")
 
     private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+
+    /** Şu an güvenilen PC sertifikasının parmak izi. Boşsa hiçbir sunucuya bağlanılmaz. */
+    @Volatile var pin: String = ""
+
+    private fun hex(b: ByteArray): String {
+        val sb = StringBuilder()
+        for (x in b) sb.append(String.format("%02X", x))
+        return sb.toString()
+    }
+
+    /** Sertifikayı yalnızca parmak izi eşleşirse kabul eder (sertifika sabitleme). */
+    private class PinTrust(private val expected: String, val capture: Boolean) : X509TrustManager {
+        @Volatile var seen: String = ""
+        override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
+        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+            if (chain.isEmpty()) throw CertificateException("sertifika yok")
+            val fp = MessageDigest.getInstance("SHA-256").digest(chain[0].encoded)
+            val sb = StringBuilder()
+            for (x in fp) sb.append(String.format("%02X", x))
+            seen = sb.toString()
+            if (capture) return
+            if (expected.isEmpty() || !seen.equals(expected, ignoreCase = true)) {
+                throw CertificateException("PC sertifikası değişti")
+            }
+        }
+        override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
+    }
+
+    private fun factory(tm: PinTrust): SSLSocketFactory {
+        val ctx = SSLContext.getInstance("TLS")
+        ctx.init(null, arrayOf<TrustManager>(tm), SecureRandom())
+        return ctx.socketFactory
+    }
+
+    /** Eşleşmeden önce PC'nin sertifika parmak izini okur (henüz kimseye güvenilmez, sadece okur). */
+    fun captureFingerprint(host: String): String? {
+        val tm = PinTrust("", true)
+        return try {
+            val c = URL("https://$host:$HTTP_PORT/ping").openConnection() as HttpsURLConnection
+            c.sslSocketFactory = factory(tm)
+            c.hostnameVerifier = HostnameVerifier { _, _ -> true }
+            c.connectTimeout = 3000
+            c.readTimeout = 3000
+            try {
+                c.responseCode
+            } finally {
+                c.disconnect()
+            }
+            if (tm.seen.isEmpty()) null else tm.seen
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Eşleşme kanıtı: kod, sertifika parmak iziyle bağlanır; araya giren başka sertifika kodu öğrenemez. */
+    private fun proof(code: String, fp: String): String {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(code.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+        return hex(mac.doFinal(fp.toByteArray(Charsets.US_ASCII)))
+    }
 
     /** Ağda yayın (broadcast) yaparak Tessa çalışan PC'leri bulur. */
     fun discover(timeoutMs: Int = 2000): List<String> {
@@ -108,8 +182,11 @@ object Net {
         return found.toList()
     }
 
-    private fun open(host: String, path: String, method: String, token: String?, readMs: Int): HttpURLConnection {
-        val c = URL("http://$host:$HTTP_PORT$path").openConnection() as HttpURLConnection
+    private fun open(host: String, path: String, method: String, token: String?, readMs: Int, pinned: String = pin): HttpURLConnection {
+        val c = URL("https://$host:$HTTP_PORT$path").openConnection() as HttpsURLConnection
+        c.sslSocketFactory = factory(PinTrust(pinned, false))
+        // Kimlik doğrulama parmak iziyle yapılır, IP adresinde ad kontrolü anlamsız
+        c.hostnameVerifier = HostnameVerifier { _, _ -> true }
         c.requestMethod = method
         c.connectTimeout = 4000
         c.readTimeout = readMs
@@ -126,7 +203,7 @@ object Net {
 
     fun ping(host: String): Boolean {
         return try {
-            val c = open(host, "/ping", "GET", null, 1500)
+            val c = open(host, "/ping", "GET", null, 1500, pin)
             c.connectTimeout = 1500
             val ok = c.responseCode == 200
             c.disconnect()
@@ -136,9 +213,9 @@ object Net {
         }
     }
 
-    /** Eşleşir; (token, pcAdı) döner. Kod yanlışsa IOException("Kod yanlış"). */
-    fun pair(host: String, code: String, deviceName: String): Pair<String, String> {
-        val c = open(host, "/pair?code=${enc(code)}&name=${enc(deviceName)}", "POST", null, 8000)
+    /** Eşleşir; (token, pcAdı) döner. [fp]: eşleşmeden önce okunan sertifika parmak izi. Kod yanlışsa IOException("Kod yanlış"). */
+    fun pair(host: String, code: String, deviceName: String, fp: String): Pair<String, String> {
+        val c = open(host, "/pair?proof=${enc(proof(code, fp))}&name=${enc(deviceName)}", "POST", null, 8000, fp)
         c.doOutput = true
         c.setFixedLengthStreamingMode(0)
         try {
@@ -219,6 +296,7 @@ object Net {
 
     /** Kayıtlı adres çalışıyorsa onu, değilse ağda arayıp bulduğunu döner. */
     fun resolveHost(ctx: Context): String? {
+        pin = Prefs.pin(ctx)
         val saved = Prefs.host(ctx)
         if (saved.isNotEmpty() && ping(saved)) return saved
         for (h in discover()) {
@@ -238,6 +316,7 @@ object Sender {
 
     /** (ad, geçici dosya) çiftlerini PC'ye yollar, sonra geçici dosyaları siler. 100 MB üstünde ilerleme gösterir. */
     fun sendFiles(ctx: Context, files: List<Pair<String, File>>) {
+        Net.pin = Prefs.pin(ctx)
         val token = Prefs.token(ctx)
         var host: String? = Net.resolveHost(ctx)
         var ok = 0

@@ -17,18 +17,25 @@ android {
         versionName = "1.$vc"
     }
 
-    // Her derlemede aynı anahtarla imzala: telefon güncellemeyi eskinin üstüne kurabilsin
+    // Gerçek (gizli) release anahtarı: GitHub Actions "Secrets" üzerinden gelir, depoda saklanmaz.
+    // Ortam değişkenleri yoksa imzasız APK çıkar (yerel deneme için); CI imzasız derlemeyi reddeder.
+    val ksPath = System.getenv("TESSA_KEYSTORE")
     signingConfigs {
-        create("tessa") {
-            storeFile = file("tessa.jks")
-            storePassword = "tessa123"
-            keyAlias = "tessa"
-            keyPassword = "tessa123"
+        if (!ksPath.isNullOrEmpty()) {
+            create("release") {
+                storeFile = file(ksPath)
+                storeType = "pkcs12"
+                storePassword = System.getenv("TESSA_KS_PASS")
+                keyAlias = System.getenv("TESSA_KEY_ALIAS") ?: "tessa"
+                keyPassword = System.getenv("TESSA_KS_PASS")
+            }
         }
     }
     buildTypes {
-        getByName("debug") { signingConfig = signingConfigs.getByName("tessa") }
-        release { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = false
+            if (!ksPath.isNullOrEmpty()) signingConfig = signingConfigs.getByName("release")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

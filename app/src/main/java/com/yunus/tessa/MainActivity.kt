@@ -227,6 +227,7 @@ class MainActivity : Activity() {
         ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
+        Net.pin = Prefs.pin(this)
         if (Prefs.token(this).isNotEmpty()) startBridge(false)
         checkUpdate(false)
     }
@@ -243,7 +244,8 @@ class MainActivity : Activity() {
 
     private fun update() {
         val paired = Prefs.token(this).isNotEmpty()
-        statusView.text = if (!paired) "Eşleşmedi" else State.status
+        statusView.text = if (!paired) "Eşleşmedi" else State.status +
+            (if (Prefs.pin(this).length >= 16) "\nGüvenlik parmak izi: " + Prefs.pin(this).take(16).chunked(4).joinToString(" ") else "")
         val on = paired && State.online
         dotView.background = shape(if (on) 0xFF7BE0A4.toInt() else 0xFFFFC857.toInt(), 6)
 
@@ -335,8 +337,10 @@ class MainActivity : Activity() {
             var lastErr = "bilinmeyen hata"
             for (h in hosts) {
                 try {
-                    val r = Net.pair(h, code, Build.MODEL ?: "Tablet")
-                    Prefs.savePair(app, h, r.first, r.second)
+                    val fp = Net.captureFingerprint(h) ?: throw java.io.IOException("güvenli bağlantı kurulamadı")
+                    val r = Net.pair(h, code, Build.MODEL ?: "Tablet", fp)
+                    Prefs.savePair(app, h, r.first, r.second, fp)
+                    Net.pin = fp
                     runOnUiThread {
                         Toast.makeText(this, "Eşleşti: " + r.second, Toast.LENGTH_LONG).show()
                         codeInput.setText("")

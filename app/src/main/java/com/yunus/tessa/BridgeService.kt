@@ -65,6 +65,7 @@ class BridgeService : Service() {
             if (!running) stopSelf()
             return if (running) START_STICKY else START_NOT_STICKY
         }
+        Net.pin = Prefs.pin(this)
         Store.ensureChannels(this)
         val n = notification("Başlıyor...")
         if (Build.VERSION.SDK_INT >= 34) {
@@ -138,7 +139,7 @@ class BridgeService : Service() {
             try {
                 var h = host
                 if (h == null) {
-                    setStatus("PC aranıyor... (Tessa açık mı, aynı ağda mısınız?)", false)
+                    setStatus("PC aranıyor... (Tessa açık mı, aynı ağda mısınız? Sertifika değiştiyse yeniden eşleştir)", false)
                     h = Net.resolveHost(this)
                 }
                 if (h == null) {
