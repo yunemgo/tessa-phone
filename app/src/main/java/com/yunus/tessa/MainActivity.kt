@@ -9,7 +9,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.PowerManager
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
@@ -52,6 +51,20 @@ class MainActivity : Activity() {
     private lateinit var txBar: android.widget.ProgressBar
     private lateinit var txClose: TextView
     private lateinit var txCancel: Button
+
+    // "Arka planda çalışma" kartı
+    private lateinit var scroll: ScrollView
+    private lateinit var bgCard: LinearLayout
+    private lateinit var bgBattery: TextView
+    private lateinit var bgBatteryBtn: Button
+    private lateinit var bgRestrict: TextView
+    private lateinit var bgRestrictBtn: Button
+    private lateinit var bgOemBox: LinearLayout
+    private lateinit var bgOemState: TextView
+    private lateinit var bgOemDoneBtn: Button
+    private lateinit var bgAllOk: TextView
+    private lateinit var bgHideBtn: Button
+    private var bgForce = false // kullanıcı butondan açtı: her şey tamam olsa da göster
 
     private fun shape(color: Int, radiusDp: Int): android.graphics.drawable.GradientDrawable {
         val g = android.graphics.drawable.GradientDrawable()
@@ -146,6 +159,10 @@ class MainActivity : Activity() {
         st.addView(statusView)
         col.addView(card(st))
 
+        // Arka planda çalışma: gereken ayarlar tamamlanana kadar üstte durur
+        buildBgCard()
+        col.addView(bgCard)
+
         // Büyük dosya aktarımı (100 MB ve üstü): başlık + çarpı, ad, çubuk, bilgi, iptal
         val txHead = LinearLayout(this)
         txHead.orientation = LinearLayout.HORIZONTAL
@@ -197,7 +214,7 @@ class MainActivity : Activity() {
         col.addView(
             card(
                 button("Dosya seç ve PC'ye gönder", true) { pickFiles() },
-                button("Pil kısıtlamasını kaldır (önemli)") { batteryExemption() },
+                button("Arka planda çalışma") { showBgCard() },
                 button("Bağlantıyı yeniden başlat") { startBridge(true) },
                 button("Güncellemeyi denetle") { checkUpdate(true) },
                 button("Uygulamayı kapat") { closeApp() }
@@ -220,12 +237,16 @@ class MainActivity : Activity() {
         val sv = ScrollView(this)
         sv.setBackgroundColor(cBg)
         sv.addView(col)
+        scroll = sv
         setContentView(sv)
 
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
+            // Arka plan sorusu bildirim izni penceresi kapanınca gelir (üst üste binmesin)
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        } else {
+            handler.post { askBackgroundOnce() }
         }
         Net.pin = Prefs.pin(this)
         if (Prefs.token(this).isNotEmpty()) startBridge(false)
@@ -234,7 +255,121 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        refreshBg() // ayarlardan dönünce kartı güncelle
         handler.post(refresh)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 1) handler.post { askBackgroundOnce() }
+    }
+
+    private fun buildBgCard() {
+        bgBattery = label("", 13f, false, cSub)
+        bgBatteryBtn = button("İzin ver", true) { Background.requestIgnore(this) }
+        bgRestrict = label(
+            "Pil kullanımı 'Kısıtlı' seçili: bu durumda Tessa arka planda hiç çalışamaz. " +
+                "Açılan sayfada Pil > 'Kısıtlamasız' (ya da 'Optimize edilmiş') seç.",
+            13f, false, 0xFFFFC857.toInt()
+        )
+        bgRestrictBtn = button("Uygulama bilgisini aç") { Background.openAppInfo(this) }
+
+        bgOemBox = LinearLayout(this)
+        bgOemBox.orientation = LinearLayout.VERTICAL
+        val oem = Background.oem()
+        bgOemState = label("", 14f, true)
+        bgOemDoneBtn = button("Yaptım", true) {
+            Prefs.setOemDone(this, true)
+            refreshBg()
+        }
+        if (oem != null) {
+            bgOemState.setPadding(0, dp(12), 0, dp(2))
+            bgOemBox.addView(bgOemState)
+            bgOemBox.addView(label(oem.text, 13f, false, cSub))
+            for (b in oem.buttons) {
+                bgOemBox.addView(button(b.label) {
+                    if (!Background.open(this, b.intents(this))) {
+                        Toast.makeText(this, "Ayar sayfası açılamadı, telefonun Ayarlar > Uygulamalar > Tessa Phone bölümüne bak", Toast.LENGTH_LONG).show()
+                    }
+                })
+            }
+            bgOemBox.addView(bgOemDoneBtn)
+        }
+        bgOemBox.visibility = if (oem != null) View.VISIBLE else View.GONE
+
+        bgAllOk = label("Her şey tamam: Tessa arka planda açık kalabilir.", 13f, false, 0xFF7BE0A4.toInt())
+        bgHideBtn = button("Gizle") {
+            bgForce = false
+            refreshBg()
+        }
+
+        bgCard = card(
+            label("Arka planda çalışma", 17f, true),
+            label(
+                "PC'den gelen dosyaları alabilmek için Tessa'nın arka planda açık kalması gerekir. " +
+                    "Bazı telefonlar pil tasarrufu için uygulamayı kapatır.",
+                13f, false, cSub
+            ),
+            label("1) Pil kısıtlaması", 14f, true).also { it.setPadding(0, dp(12), 0, dp(2)) },
+            bgBattery,
+            bgBatteryBtn,
+            bgRestrict,
+            bgRestrictBtn,
+            bgOemBox,
+            bgAllOk,
+            bgHideBtn
+        )
+        refreshBg()
+    }
+
+    private fun refreshBg() {
+        if (!::bgCard.isInitialized) return
+        val ign = Background.ignoring(this)
+        val res = Background.restricted(this)
+        val oem = Background.oem()
+        val oemOk = oem == null || Prefs.oemDone(this)
+        val all = ign && !res && oemOk
+
+        bgBattery.text = if (ign) "Tamam: pil optimizasyonu Tessa için kapalı."
+        else "Açılan pencerede 'İzin ver'e bas."
+        bgBattery.setTextColor(if (ign) 0xFF7BE0A4.toInt() else cSub)
+        bgBatteryBtn.visibility = if (ign) View.GONE else View.VISIBLE
+        bgRestrict.visibility = if (res) View.VISIBLE else View.GONE
+        bgRestrictBtn.visibility = if (res) View.VISIBLE else View.GONE
+        if (oem != null) {
+            bgOemState.text = "2) " + oem.name + " ayarı" + if (oemOk) " (yaptın)" else ""
+            bgOemDoneBtn.visibility = if (oemOk) View.GONE else View.VISIBLE
+        }
+        bgAllOk.visibility = if (all) View.VISIBLE else View.GONE
+        bgHideBtn.visibility = if (all) View.VISIBLE else View.GONE
+        bgCard.visibility = if (!all || bgForce) View.VISIBLE else View.GONE
+    }
+
+    /** Ana ekrandaki "Arka planda çalışma" butonu: kartı gösterir ve üstüne kaydırır. */
+    private fun showBgCard() {
+        bgForce = true // her şey tamam olsa da göster; üretici sayfası butonları her zaman kartta durur
+        refreshBg()
+        scroll.post { scroll.smoothScrollTo(0, bgCard.top) }
+    }
+
+    /** İlk açılışta (mevcut kullanıcılar dahil) bir kez sorar. "Sonra" denirse pencere bir daha çıkmaz, kart üstte kalır. */
+    private fun askBackgroundOnce() {
+        if (isFinishing || Prefs.bgAsked(this)) return
+        Prefs.setBgAsked(this)
+        if (Background.allDone(this)) return
+        android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Arka planda çalışma")
+            .setMessage(
+                "Tessa'nın PC'den gelen dosyaları alabilmesi için arka planda açık kalması gerekiyor. " +
+                    "Bazı telefonlar pil tasarrufu için uygulamayı kapatıyor.\n\nŞimdi ayarlayalım mı? 1-2 dakika sürer."
+            )
+            .setPositiveButton("Ayarla") { _, _ ->
+                refreshBg()
+                scroll.post { scroll.smoothScrollTo(0, bgCard.top) }
+                if (!Background.ignoring(this)) Background.requestIgnore(this)
+            }
+            .setNegativeButton("Sonra", null)
+            .show()
     }
 
     override fun onPause() {
@@ -362,21 +497,6 @@ class MainActivity : Activity() {
             }
             runOnUiThread { Toast.makeText(this, "Eşleşemedi: $lastErr", Toast.LENGTH_LONG).show() }
         }.start()
-    }
-
-    private fun batteryExemption() {
-        val pm = getSystemService(POWER_SERVICE) as PowerManager
-        if (pm.isIgnoringBatteryOptimizations(packageName)) {
-            Toast.makeText(this, "Zaten kaldırılmış", Toast.LENGTH_SHORT).show()
-            return
-        }
-        try {
-            startActivity(
-                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
-            )
-        } catch (e: Exception) {
-            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-        }
     }
 
     private fun pickFiles() {

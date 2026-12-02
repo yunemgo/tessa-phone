@@ -49,6 +49,16 @@ object Prefs {
     fun setClosed(c: Context, v: Boolean) {
         sp(c).edit().putBoolean("closed", v).apply()
     }
+    /** "Arka planda çalışma" penceresi bir kez gösterildi mi (yeni anahtar; eşleşme ayarlarına dokunmaz). */
+    fun bgAsked(c: Context): Boolean = sp(c).getBoolean("bgAsked", false)
+    fun setBgAsked(c: Context) {
+        sp(c).edit().putBoolean("bgAsked", true).apply()
+    }
+    /** Kullanıcı üreticinin (Samsung/Huawei/Xiaomi) ayarını yaptığını onayladı. Programla okunamadığı için elle işaretlenir. */
+    fun oemDone(c: Context): Boolean = sp(c).getBoolean("oemDone", false)
+    fun setOemDone(c: Context, v: Boolean) {
+        sp(c).edit().putBoolean("oemDone", v).apply()
+    }
     fun clear(c: Context) {
         sp(c).edit().clear().apply()
     }
