@@ -17,7 +17,8 @@ import android.provider.Settings
  */
 object Background {
     class Button(val label: String, val intents: (Context) -> List<Intent>)
-    class Oem(val name: String, val text: String, val buttons: List<Button>)
+    /** okWhenIgnoring: pil muafiyeti verilince bu adım kendiliğinden tamam sayılır ("Yaptım" gerekmez). */
+    class Oem(val name: String, val text: String, val buttons: List<Button>, val okWhenIgnoring: Boolean = false)
 
     /** Android pil optimizasyonundan muaf mı (sistem penceresiyle verilir, programla okunabilir). */
     fun ignoring(c: Context): Boolean = try {
@@ -44,17 +45,11 @@ object Background {
         return when {
             m.contains("samsung") -> Oem(
                 "Samsung",
-                "Samsung pil yöneticisi uygulamayı uyutabilir. Açılan sayfada Arka plan kullanım sınırları > " +
-                    "Hiç uyumayan uygulamalar > + ile Tessa Phone'u ekle. 'Uyku modundaki uygulamalar' ya da " +
-                    "'Derin uyku' listesinde varsa oradan çıkar.",
-                listOf(Button("Samsung pil ayarını aç") { c ->
-                    listOf(
-                        comp("com.samsung.android.lool", "com.samsung.android.sm.battery.ui.BatteryActivity"),
-                        comp("com.samsung.android.lool", "com.samsung.android.sm.ui.battery.BatteryActivity"),
-                        comp("com.samsung.android.sm", "com.samsung.android.sm.ui.battery.BatteryActivity"),
-                        appInfo(c)
-                    )
-                })
+                // Pil muafiyeti verilince Samsung uygulamayı "Kısıtlamasız" yapar; o zaman "Hiç uyumayan
+                // uygulamalar" listesinde görünmez. Bu yüzden doğrudan uygulama bilgisini açıyoruz.
+                "Açılan uygulama bilgisi sayfasında Pil → Kısıtlamasız seçili olsun.",
+                listOf(Button("Uygulama bilgisini aç") { c -> listOf(appInfo(c), Intent(Settings.ACTION_SETTINGS)) }),
+                okWhenIgnoring = true
             )
             m.contains("huawei") || m.contains("honor") -> Oem(
                 if (m.contains("honor")) "Honor" else "Huawei",
@@ -96,7 +91,13 @@ object Background {
     }
 
     /** Gereken her şey tamam mı (tamamsa kart gizlenir). */
-    fun allDone(c: Context): Boolean = ignoring(c) && !restricted(c) && (oem() == null || Prefs.oemDone(c))
+    fun allDone(c: Context): Boolean = ignoring(c) && !restricted(c) && oemOk(c)
+
+    /** Üretici adımı tamam mı: üretici yok, "Yaptım" denmiş ya da (Samsung) pil muafiyeti zaten verilmiş. */
+    fun oemOk(c: Context): Boolean {
+        val o = oem() ?: return true
+        return Prefs.oemDone(c) || (o.okWhenIgnoring && ignoring(c))
+    }
 
     /** Adayları sırayla dener; açılmayan (yok ya da dışa kapalı) sayfayı atlar. */
     fun open(a: Activity, intents: List<Intent>): Boolean {

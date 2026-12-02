@@ -327,7 +327,7 @@ class MainActivity : Activity() {
         val ign = Background.ignoring(this)
         val res = Background.restricted(this)
         val oem = Background.oem()
-        val oemOk = oem == null || Prefs.oemDone(this)
+        val oemOk = Background.oemOk(this)
         val all = ign && !res && oemOk
 
         bgBattery.text = if (ign) "Tamam: pil optimizasyonu Tessa için kapalı."
@@ -337,7 +337,11 @@ class MainActivity : Activity() {
         bgRestrict.visibility = if (res) View.VISIBLE else View.GONE
         bgRestrictBtn.visibility = if (res) View.VISIBLE else View.GONE
         if (oem != null) {
-            bgOemState.text = "2) " + oem.name + " ayarı" + if (oemOk) " (yaptın)" else ""
+            bgOemState.text = "2) " + oem.name + " ayarı" + when {
+                Prefs.oemDone(this) -> " (yaptın)"
+                oemOk -> " (tamam)"
+                else -> ""
+            }
             bgOemDoneBtn.visibility = if (oemOk) View.GONE else View.VISIBLE
         }
         bgAllOk.visibility = if (all) View.VISIBLE else View.GONE
