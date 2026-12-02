@@ -4,3 +4,4 @@ build/
 *.pfx
 *.p12
 local.properties
+*.keystore
