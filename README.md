@@ -6,7 +6,7 @@
 
 Telefonundan ya da tabletinden PC'ye, PC'den telefona kablosuz dosya gönder. [Tessa Win](https://github.com/yunemgo/tessa-win) ile birlikte çalışır.
 
-![Tessa Phone](docs/ana-ekran.png)
+![Tessa Phone](docs/ana-ekran.jpg)
 
 ## Kurulum
 1. Önce PC'ye [Tessa Win](https://github.com/yunemgo/tessa-win#kurulum) kur.
@@ -33,7 +33,7 @@ için uygulamaları kapatır. İlk açılışta bir pencere çıkar: **Ayarla**'
 
 Her şey tamamsa kart kaybolur. Sonra kontrol etmek için ana ekrandaki **Arka planda çalışma** butonu.
 
-![Arka planda çalışma kartı](docs/arka-plan.png)
+![Arka planda çalışma kartı](docs/arka-plan.jpg)
 
 ## Eşleşme
 1. PC'de Tessa'nın kurulum sihirbazındaki **Telefonu eşleştir** adımında 6 haneli kod görünür
