@@ -3,6 +3,10 @@
 En yeni sürüm en üstte. Uygulama açıksa güncellemek için: Tessa Phone > Güncellemeyi denetle.
 Tüm sürümler: [Releases](https://github.com/yunemgo/tessa-phone/releases)
 
+## v18 (2026-12-03)
+- Hızlı ayar kutucuğu dokunduğun anda tepki veriyor: kapatırken hemen sönük renge geçip "Kapanıyor...", açarken hemen renklenip "Açılıyor..." yazıyor. İş bitince "Kapalı", "Bağlı" ya da "Bağlanıyor" görünüyor.
+- Kutucuğa art arda basınca artık açılıp kapanıp durmuyor: ilk dokunuştan sonraki birkaç saniyedeki basmalar yok sayılıyor.
+
 ## v17 (2026-12-03)
 - Tessa kapalıyken Paylaş > Tessa yapınca artık uygulamaya girmen gerekmiyor: Tessa kendisi açılıyor, PC'ye bağlanıyor ve dosyayı gönderiyor. Bu sırada küçük bir "Bağlanıyor..." penceresi görünüyor.
 - PC bulunamazsa "PC bulunamadı, aynı ağda mısın?" yazıyor. Dosya kaybolmuyor, "Tekrar dene"ye basabilirsin. Bildirimdeki "Dosya gönder" de aynı şekilde çalışıyor.
