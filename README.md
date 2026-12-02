@@ -1,5 +1,8 @@
 # Tessa Phone
 
+[![Son sürüm](https://img.shields.io/github/v/release/yunemgo/tessa-phone?label=Son%20s%C3%BCr%C3%BCm)](https://github.com/yunemgo/tessa-phone/releases/latest)
+· [Değişiklik notları (CHANGELOG)](CHANGELOG.md)
+
 > **English summary:** Tessa Phone is the Android companion of [Tessa Win](https://github.com/yunemgo/tessa-win).
 > Share any file to your Windows PC with Share > Tessa, and receive files sent from the PC into your Gallery or
 > Downloads. Transfers stay on your local network, TLS encrypted, with no cloud or account. Android 10 or newer.
