@@ -3,6 +3,13 @@
 En yeni sürüm en üstte. Uygulama açıksa güncellemek için: Tessa Phone > Güncellemeyi denetle.
 Tüm sürümler: [Releases](https://github.com/yunemgo/tessa-phone/releases)
 
+## v17 (2026-12-03)
+- Tessa kapalıyken Paylaş > Tessa yapınca artık uygulamaya girmen gerekmiyor: Tessa kendisi açılıyor, PC'ye bağlanıyor ve dosyayı gönderiyor. Bu sırada küçük bir "Bağlanıyor..." penceresi görünüyor.
+- PC bulunamazsa "PC bulunamadı, aynı ağda mısın?" yazıyor. Dosya kaybolmuyor, "Tekrar dene"ye basabilirsin. Bildirimdeki "Dosya gönder" de aynı şekilde çalışıyor.
+- Yeni hızlı ayar kutucuğu "Tessa": dokununca Tessa açılıyor ya da kapanıyor, altında durum yazıyor (Bağlı, Bağlanıyor, Kapalı, Eşleşmedi). Uzun basınca uygulama açılıyor. Ana ekrandaki "Hızlı ayar kutucuğu" kartından ekleyebilirsin.
+- Gönderilen dosyaların geçici kopyaları gönderim bitince hemen siliniyor, telefonda yer kaplamıyor.
+- Telefonda yer azken büyük dosyalar da gönderilebiliyor.
+
 ## v16 (2026-12-03)
 - Bildirimler kapalıysa ana ekranda uyarı çıkıyor. "Bildirimleri aç" butonu doğrudan ilgili ayarı açıyor. İstemezsen "Bildirimsiz kullan"a bas: uyarı bir daha çıkmaz, altta küçük bir hatırlatma kalır.
 - Bildirimler kapalıyken PC'den gelen dosyalar, uygulamayı açınca "Sen yokken X dosya geldi" diye listeleniyor. Dosyaya dokununca açılıyor.

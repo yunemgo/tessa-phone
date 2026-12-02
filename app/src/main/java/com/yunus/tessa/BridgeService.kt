@@ -24,6 +24,50 @@ class BridgeService : Service() {
         const val ACTION_STOP = "com.yunus.tessa.STOP"
         const val ACTION_CANCEL = "com.yunus.tessa.CANCEL"
         const val ACTION_DISMISS = "com.yunus.tessa.DISMISS"
+        const val ACTION_SEND = "com.yunus.tessa.SEND_FILES"
+
+        /**
+         * Gönderilecek dosyaları servise taşıyan Intent. Kopyalanmamış (doğrudan) dosyaların adresleri ClipData'ya
+         * okuma izniyle konur: izin servis çalıştıkça geçerli kalır, paylaşım ekranı kapansa da dosya okunabilir.
+         */
+        fun sendIntent(ctx: Context, items: List<Outgoing>, pdf: Boolean): Intent {
+            val i = Intent(ctx, BridgeService::class.java).setAction(ACTION_SEND)
+            i.putExtra("names", items.map { it.name }.toTypedArray())
+            i.putExtra("sizes", items.map { it.size }.toLongArray())
+            i.putExtra("paths", items.map { it.file?.absolutePath ?: "" }.toTypedArray())
+            i.putExtra("pdf", pdf)
+            var clip: android.content.ClipData? = null
+            for (it in items) {
+                val u = it.uri ?: continue
+                val c = clip
+                if (c == null) clip = android.content.ClipData.newRawUri("tessa", u) else c.addItem(android.content.ClipData.Item(u))
+            }
+            if (clip != null) {
+                i.clipData = clip
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            return i
+        }
+
+        /** sendIntent'in tersi: doğrudan dosyalar ClipData'dan sırayla alınır. */
+        private fun itemsOf(i: Intent): List<Outgoing> {
+            val names = i.getStringArrayExtra("names") ?: return emptyList()
+            val sizes = i.getLongArrayExtra("sizes") ?: return emptyList()
+            val paths = i.getStringArrayExtra("paths") ?: return emptyList()
+            val clip = i.clipData
+            var k = 0
+            val out = ArrayList<Outgoing>()
+            for (n in names.indices) {
+                if (n >= sizes.size || n >= paths.size) break
+                if (paths[n].isNotEmpty()) {
+                    out.add(Outgoing(names[n], sizes[n], java.io.File(paths[n]), null))
+                } else {
+                    val u = if (clip != null && k < clip.itemCount) clip.getItemAt(k++).uri else null
+                    if (u != null) out.add(Outgoing(names[n], sizes[n], null, u))
+                }
+            }
+            return out
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -60,6 +104,17 @@ class BridgeService : Service() {
             shutdown(true)
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_SEND) {
+            // Paylaş menüsünden gelen dosyalar: servis ön planda olduğu için gönderim yarıda kesilmez.
+            // Sonra aşağıda servis (çalışmıyorsa) normal şekilde başlar.
+            val items = itemsOf(intent)
+            val pdf = intent.getBooleanExtra("pdf", false)
+            if (items.isNotEmpty()) {
+                val t = Thread { Sender.sendFiles(this, items, pdf) }
+                t.isDaemon = true
+                t.start()
+            }
+        }
         if (intent?.action == ACTION_CANCEL) {
             Xfer.cancel = true
             if (!running) stopSelf()
@@ -72,7 +127,8 @@ class BridgeService : Service() {
         }
         Net.pin = Prefs.pin(this)
         Store.ensureChannels(this)
-        val n = notification("Başlıyor...")
+        // Zaten çalışıyorsa (ör. Paylaş menüsünden dosya geldi) bildirimdeki durum metni "Başlıyor..."ya dönmesin
+        val n = notification(if (running && lastText.isNotEmpty()) lastText else "Başlıyor...")
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
@@ -89,6 +145,8 @@ class BridgeService : Service() {
         }
         if (!running) {
             running = true
+            State.running = true
+            TessaTile.refresh(this)
             try {
                 val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
                 wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "tessa")
@@ -116,6 +174,8 @@ class BridgeService : Service() {
         }
         wifiLock = null
         State.online = false
+        State.running = false
+        TessaTile.refresh(this)
     }
 
     /**
@@ -149,6 +209,7 @@ class BridgeService : Service() {
         State.online = online
         if (text != lastText) {
             lastText = text
+            TessaTile.refresh(this)
             try {
                 val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 nm.notify(1, notification(text))
@@ -186,6 +247,8 @@ class BridgeService : Service() {
                     continue
                 }
                 host = h
+                // PC cevap verdi (sabitlenmiş sertifikayla): uzun bekleyen poll dönmeden "Bağlı" say, Paylaş akışı beklemesin
+                setStatus("Bağlı: " + Prefs.pcName(this), true)
                 val items = Net.poll(h, token)
                 fails = 0
                 setStatus("Bağlı: " + Prefs.pcName(this), true)

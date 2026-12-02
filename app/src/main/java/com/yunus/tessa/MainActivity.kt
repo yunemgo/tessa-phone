@@ -75,6 +75,10 @@ class MainActivity : Activity() {
     private var notifProblem = Notif.Problem.NONE
     private var notifAskAt = 0L // butonla izin penceresi istendiği an (pencere hiç açılmadıysa ayarlara geç)
 
+    // Hızlı ayar kutucuğu kartı
+    private lateinit var tileText: TextView
+    private lateinit var tileBtn: Button
+
     // "Sen yokken X dosya geldi"
     private lateinit var missedCard: LinearLayout
     private lateinit var missedTitle: TextView
@@ -249,6 +253,12 @@ class MainActivity : Activity() {
             )
         )
 
+        // Hızlı ayar kutucuğu: Android 13+ (Huawei/Honor hariç) butonla eklenir, diğerlerinde elle ekleme tarifi
+        tileText = label("", 13f, false, cSub)
+        tileBtn = button("Hızlı ayarlara ekle", true) { addTile() }
+        col.addView(card(label("Hızlı ayar kutucuğu", 17f, true), tileText, tileBtn))
+        refreshTile()
+
         // Bilgi
         col.addView(
             card(
@@ -288,6 +298,7 @@ class MainActivity : Activity() {
             handler.post { askBackgroundOnce() }
         }
         Net.pin = Prefs.pin(this)
+        ShareActivity.cleanOld(this) // yarıda kalmış gönderimlerin 24 saatten eski kopyaları
         if (Prefs.token(this).isNotEmpty()) startBridge(false)
         checkUpdate(false)
     }
@@ -297,6 +308,7 @@ class MainActivity : Activity() {
         refreshBg() // ayarlardan dönünce kartı güncelle
         refreshNotif() // bildirimler açıldıysa kırmızı kart/alt yazı kaybolur
         refreshMissed()
+        refreshTile()
         if (pairNext && Background.allDone(this)) focusPairing() // arka plan ayarları bitti: sıradaki adım eşleştirme
         handler.post(refresh)
     }
@@ -733,4 +745,70 @@ class MainActivity : Activity() {
     }
 
     private fun sendPicked(uris: List<Uri>, pdf: Boolean) = ShareActivity.copyAndSend(this, uris, null, pdf, false)
+
+    /** Android 13+ sistemin "kutucuk eklensin mi?" penceresi var; Huawei/Honor'da çalışmadığı için orada sadece tarif. */
+    private fun canAddTile(): Boolean {
+        val m = (Build.MANUFACTURER ?: "").lowercase()
+        return Build.VERSION.SDK_INT >= 33 && !m.contains("huawei") && !m.contains("honor")
+    }
+
+    private fun manualTileText(): String {
+        val m = (Build.MANUFACTURER ?: "").lowercase()
+        return if (m.contains("huawei") || m.contains("honor"))
+            "Eklemek için: bildirim panelini aşağı çek, sağ üstteki kalem (Düzenle) simgesine dokun, " +
+                "'Tessa' kutucuğunu basılı tutup yukarıdaki listeye sürükle."
+        else
+            "Eklemek için: bildirim panelini iki kez aşağı çek, kalem (Düzenle) simgesine dokun, " +
+                "'Tessa' kutucuğunu basılı tutup yukarıdaki listeye sürükle."
+    }
+
+    private fun refreshTile() {
+        val intro = "Bildirim panelinden Tessa'yı tek dokunuşla açıp kapat, durumunu gör (Bağlı, Bağlanıyor, Kapalı). " +
+            "Uzun basınca uygulama açılır."
+        when {
+            Prefs.tileAdded(this) -> {
+                tileText.text = "Eklendi. $intro"
+                tileBtn.visibility = View.GONE
+            }
+            canAddTile() -> {
+                tileText.text = intro
+                tileBtn.visibility = View.VISIBLE
+            }
+            else -> {
+                tileText.text = intro + "\n\n" + manualTileText()
+                tileBtn.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun addTile() {
+        if (Build.VERSION.SDK_INT < 33) return
+        try {
+            val sbm = getSystemService(android.app.StatusBarManager::class.java)
+            sbm.requestAddTileService(
+                android.content.ComponentName(this, TessaTile::class.java),
+                "Tessa",
+                android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_tile),
+                mainExecutor
+            ) { result: Int ->
+                when (result) {
+                    android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED,
+                    android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> {
+                        Prefs.setTileAdded(this, true)
+                        refreshTile()
+                    }
+                    android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> {} // kullanıcı vazgeçti
+                    else -> tileFailed()
+                }
+            }
+        } catch (e: Exception) {
+            tileFailed()
+        }
+    }
+
+    /** Sistem penceresi açılamadı: elle ekleme tarifini göster. */
+    private fun tileFailed() {
+        tileText.text = manualTileText()
+        tileBtn.visibility = View.GONE
+    }
 }

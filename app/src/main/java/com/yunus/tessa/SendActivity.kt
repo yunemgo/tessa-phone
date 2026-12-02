@@ -1,7 +1,6 @@
 package com.yunus.tessa
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -10,7 +9,7 @@ import android.widget.Toast
 /**
  * Kalıcı bildirimdeki "Dosya gönder" butonu: dosya seçtirir ve eşleşmiş PC'ye yollar.
  * Bildirimden PendingIntent.getActivity ile doğrudan açılır (Android 12+ trampoline kısıtına takılmaz).
- * Ekranda sadece dosya seçici ve gerekirse soru penceresi görünür; gönderim başlayınca kendini kapatır.
+ * Tessa kapalıysa açar; dosya seçilince ShareFlow bağlanmayı bekler ("Bağlanıyor...") ve gönderir.
  */
 class SendActivity : Activity() {
 
@@ -27,17 +26,8 @@ class SendActivity : Activity() {
             finish()
             return
         }
-        if (!State.online) {
-            // Servis PC'ye bağlı değil: kullanıcı ne olduğunu bilsin, isterse yine de denesin
-            AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("PC çevrimdışı")
-                .setMessage("PC'ye şu an bağlı değil. Tessa Win açık mı, telefonla PC aynı Wi-Fi'da mı?\n\nDosya seçip yine de denemek ister misin?")
-                .setPositiveButton("Yine de dene") { _, _ -> pick() }
-                .setNegativeButton("Vazgeç") { _, _ -> finish() }
-                .setOnCancelListener { finish() }
-                .show()
-            return
-        }
+        // Kullanıcı dosya seçerken bağlantı kurulmaya başlasın (kapalıysa açılır)
+        ShareFlow.ensureService(this)
         pick()
     }
 
@@ -76,7 +66,7 @@ class SendActivity : Activity() {
         }
         // Office dosyası varsa diğer gönderme yollarındaki gibi bir kez sor
         val office = uris.count { Net.isOffice(ShareActivity.nameOf(this, it)) }
-        if (office > 0) PdfAsk.ask(this, office) { pdf -> ShareActivity.copyAndSend(this, uris, null, pdf, true) }
-        else ShareActivity.copyAndSend(this, uris, null, false, true)
+        if (office > 0) PdfAsk.ask(this, office) { pdf -> ShareFlow.start(this, uris, null, pdf) }
+        else ShareFlow.start(this, uris, null, false)
     }
 }

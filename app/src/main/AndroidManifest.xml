@@ -26,11 +26,16 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Hızlı ayar kutucuğuna uzun basınca uygulama açılır -->
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+            </intent-filter>
         </activity>
 
         <!-- Paylaş menüsünde "Tessa" olarak görünür: her dosya/görsel/metin türünü kabul eder -->
         <activity
             android:name=".ShareActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="true"
             android:label="PC'ye gönder (Tessa)"
             android:excludeFromRecents="true"
@@ -51,6 +56,7 @@
         <!-- Kalıcı bildirimdeki "Dosya gönder": dosya seçtirip PC'ye yollar, sonra kapanır -->
         <activity
             android:name=".SendActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="false"
             android:label="Dosya gönder (Tessa)"
             android:excludeFromRecents="true"
@@ -64,6 +70,21 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Kişisel PC ile yerel ağda dosya aktarımı" />
+        </service>
+
+        <!-- Hızlı ayar kutucuğu "Tessa": dokununca bağlantıyı açar/kapatır -->
+        <service
+            android:name=".TessaTile"
+            android:exported="true"
+            android:icon="@drawable/ic_tile"
+            android:label="Tessa"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
         </service>
 
         <provider

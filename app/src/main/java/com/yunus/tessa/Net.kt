@@ -70,6 +70,12 @@ object Prefs {
         sp(c).edit().putBoolean("notifSkip", true).apply()
     }
 
+    /** Hızlı ayar kutucuğu panele eklendi mi (TessaTile.onTileAdded/onTileRemoved yazar). */
+    fun tileAdded(c: Context): Boolean = sp(c).getBoolean("tileAdded", false)
+    fun setTileAdded(c: Context, v: Boolean) {
+        sp(c).edit().putBoolean("tileAdded", v).apply()
+    }
+
     /** Bildirim gösterilemezken gelen dosyalar ("Sen yokken X dosya geldi"). */
     class Missed(val name: String, val mime: String, val uri: String)
     private val missedLock = Any()
@@ -103,7 +109,8 @@ object Prefs {
     }
 
     fun clear(c: Context) {
-        sp(c).edit().clear().apply()
+        val tile = tileAdded(c) // kutucuk panelde durmaya devam ediyor
+        sp(c).edit().clear().putBoolean("tileAdded", tile).apply()
     }
 }
 
@@ -111,6 +118,27 @@ object Prefs {
 object State {
     @Volatile var status: String = "Başlamadı"
     @Volatile var online: Boolean = false
+    /** Bağlantı servisi şu an çalışıyor mu (hızlı ayar kutucuğu ve Paylaş akışı bakar). */
+    @Volatile var running: Boolean = false
+}
+
+/**
+ * PC'ye gönderilecek bir dosya: ya önbellekteki kopya ([file]) ya da yer yetmediği için
+ * kopyalanmadan doğrudan okunan paylaşılan dosya ([uri]). [size] her zaman bilinir (PC Content-Length ister).
+ */
+class Outgoing(val name: String, val size: Long, val file: File?, val uri: android.net.Uri?) {
+    fun open(ctx: Context): InputStream =
+        file?.inputStream()
+            ?: ctx.contentResolver.openInputStream(uri!!)
+            ?: throw IOException("dosya okunamadı")
+
+    /** Önbellekteki kopyayı siler (doğrudan gönderilen dosyaya dokunmaz). */
+    fun cleanup() {
+        try {
+            file?.delete()
+        } catch (e: Exception) {
+        }
+    }
 }
 
 object Net {
@@ -342,13 +370,13 @@ object Net {
     }
 
     /** [pdf]: PC Office dosyasını PDF'e çevirsin ("pdf=1"). Eski PC sürümleri bu parametreyi yok sayar, orijinali kaydeder. */
-    fun upload(host: String, token: String, name: String, file: File, onProgress: ((Long) -> Unit)? = null, pdf: Boolean = false) {
+    fun upload(host: String, token: String, name: String, size: Long, source: () -> InputStream, onProgress: ((Long) -> Unit)? = null, pdf: Boolean = false) {
         val c = open(host, "/upload?name=${enc(name)}" + (if (pdf) "&pdf=1" else ""), "POST", token, 120000)
         c.doOutput = true
-        c.setFixedLengthStreamingMode(file.length())
+        c.setFixedLengthStreamingMode(size)
         try {
             c.outputStream.use { out ->
-                file.inputStream().use { inp ->
+                source().use { inp ->
                     val buf = ByteArray(65536)
                     var sent = 0L
                     while (true) {
@@ -392,18 +420,33 @@ object Sender {
     }
 
     /**
-     * (ad, geçici dosya) çiftlerini PC'ye yollar, sonra geçici dosyaları siler. 100 MB üstünde ilerleme gösterir.
+     * Dosyaları bağlantı servisi üzerinden gönderir: servis ön planda olduğu için sistem gönderimi yarıda kesmez,
+     * kopyalanmadan gönderilen dosyaların okuma izni de servise devredilir. Servis başlatılamazsa iş bu süreçte yapılır.
+     */
+    fun viaService(ctx: Context, items: List<Outgoing>, pdf: Boolean) {
+        if (items.isEmpty()) return
+        try {
+            ctx.startService(BridgeService.sendIntent(ctx, items, pdf))
+        } catch (e: Exception) {
+            val app = ctx.applicationContext
+            Thread { sendFiles(app, items, pdf) }.start()
+        }
+    }
+
+    /**
+     * Dosyaları PC'ye yollar; her dosyanın önbellek kopyası işi bitince hemen silinir. 100 MB üstünde ilerleme gösterir.
      * [pdf]: Office dosyaları "pdf=1" ile gider, PC onları PDF'e çevirir (diğer dosyalar etkilenmez).
      */
-    fun sendFiles(ctx: Context, files: List<Pair<String, File>>, pdf: Boolean = false) {
+    fun sendFiles(ctx: Context, files: List<Outgoing>, pdf: Boolean = false) {
         Net.pin = Prefs.pin(ctx)
         val token = Prefs.token(ctx)
         var host: String? = Net.resolveHost(ctx)
         var ok = 0
         var err: String? = null
         var anyBig = false
-        for ((name, f) in files) {
-            val big = f.length() >= Xfer.BIG
+        for (item in files) {
+            val name = item.name
+            val big = item.size >= Xfer.BIG
             if (big) anyBig = true
             try {
                 var h = host ?: throw IOException("PC'ye ulaşılamadı. Tessa Win açık mı, telefonla PC aynı Wi-Fi'da mı?")
@@ -412,9 +455,10 @@ object Sender {
                     Xfer.update(ctx, sent)
                 }
                 val cb: ((Long) -> Unit)? = if (big) progress else null
-                if (big) Xfer.begin(ctx, true, name, f.length())
+                val src = { item.open(ctx) }
+                if (big) Xfer.begin(ctx, true, name, item.size)
                 try {
-                    Net.upload(h, token, name, f, cb, pdf && Net.isOffice(name))
+                    Net.upload(h, token, name, item.size, src, cb, pdf && Net.isOffice(name))
                 } catch (e: Net.AuthException) {
                     throw e
                 } catch (e: Net.CancelledException) {
@@ -422,8 +466,8 @@ object Sender {
                 } catch (e: IOException) {
                     h = Net.resolveHost(ctx) ?: throw e
                     host = h
-                    if (big) Xfer.begin(ctx, true, name, f.length())
-                    Net.upload(h, token, name, f, cb, pdf && Net.isOffice(name))
+                    if (big) Xfer.begin(ctx, true, name, item.size)
+                    Net.upload(h, token, name, item.size, src, cb, pdf && Net.isOffice(name))
                 }
                 if (big) Xfer.finish(ctx, true, "")
                 ok++
@@ -435,11 +479,11 @@ object Sender {
                 err = e.message ?: e.toString()
                 if (big) Xfer.finish(ctx, false, "Gönderilemedi")
             } finally {
-                f.delete()
+                item.cleanup()
             }
         }
         if (anyBig) return
-        val anyPdf = pdf && files.any { Net.isOffice(it.first) }
+        val anyPdf = pdf && files.any { Net.isOffice(it.name) }
         if (err == null) toast(ctx, "PC'ye gönderildi ($ok)" + (if (anyPdf) " · PDF'e PC'de çevriliyor" else "")) else toast(ctx, "Gönderilemedi: $err")
     }
 }
