@@ -8,7 +8,7 @@ PC'den gönderilen dosyaları Galeri / İndirilenler klasörüne kaydeder. Dış
 bildirim iznini ver, "Pil kısıtlamasını kaldır"a bas, PC'deki 6 haneli kodu girip Eşleştir'e bas.
 
 ## Office dosyalarını PDF olarak gönderme
-Paylaş > Tessa ile `.doc`, `.docx`, `.ppt`, `.pptx`, `.xls` veya `.xlsx` gönderirken "PDF olarak mı, orijinal olarak mı?"
+Paylaş > Tessa ile ya da uygulamadaki gönder butonuyla `.doc`, `.docx`, `.ppt`, `.pptx`, `.xls` veya `.xlsx` gönderirken "PDF olarak mı, orijinal olarak mı?"
 sorusu çıkar (15 sn cevap verilmezse orijinal gider). PDF seçilirse dosya orijinal haliyle yüklenir, çeviriyi PC yapar
 (PC'de Microsoft Office kurulu olmalı) ve PC'nin gelen klasörüne yalnızca PDF konur. Çeviri olmazsa orijinal kaydedilir,
 PC'de "PDF'e çevrilemedi" bildirimi çıkar. Eski Tessa Win sürümleri bu seçeneği yok sayar, orijinali kaydeder.

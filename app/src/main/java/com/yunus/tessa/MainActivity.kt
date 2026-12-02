@@ -395,11 +395,18 @@ class MainActivity : Activity() {
             uris.add(data.data!!)
         }
         if (uris.isEmpty()) return
+        // Office dosyası varsa Paylaş menüsündeki gibi bir kez sor (PDF mi, orijinal mi)
+        val office = uris.count { Net.isOffice(ShareActivity.nameOf(this, it)) }
+        if (office > 0) PdfAsk.ask(this, office) { pdf -> sendPicked(uris, pdf) }
+        else sendPicked(uris, false)
+    }
+
+    private fun sendPicked(uris: List<Uri>, pdf: Boolean) {
         Toast.makeText(this, "PC'ye gönderiliyor...", Toast.LENGTH_SHORT).show()
         val app = applicationContext
         Thread {
             val files = ShareActivity.copyUris(app, uris)
-            if (files.isNotEmpty()) Sender.sendFiles(app, files)
+            if (files.isNotEmpty()) Sender.sendFiles(app, files, pdf)
         }.start()
     }
 }
