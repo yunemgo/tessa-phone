@@ -241,7 +241,15 @@ class BridgeService : Service() {
             if (running) Xfer.finish(this, true, "") else Xfer.clear(this)
         }
         // Dosya kaydedildi; uygulama kapatıldıysa bildirim çubuğuna bir şey koyma
+        val alerted = running && Notif.incomingAlerts(this)
         if (running) Store.notifyReceived(this, item.name, item.mime, u)
+        // Bildirim kullanıcıya ulaşamadıysa uygulama açılınca özet gösterilsin; hata kaydı/ack'i bozmasın
+        if (!alerted) {
+            try {
+                Prefs.addMissed(this, item.name, item.mime, u.toString())
+            } catch (e: Exception) {
+            }
+        }
         done.add(item.id)
         if (done.size > 200) done.remove(done.first())
         Net.ack(host, token, item.id)

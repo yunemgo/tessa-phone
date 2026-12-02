@@ -43,6 +43,8 @@ class MainActivity : Activity() {
     private val cOnAccent = 0xFF1B1A2B.toInt()
     private val cText = 0xFFF4F3FF.toInt()
     private val cSub = 0xFFA5A3C2.toInt()
+    private val cRedCard = 0xFF3D2030.toInt()
+    private val cRedText = 0xFFFF9A9A.toInt()
     private lateinit var dotView: View
     private lateinit var txCard: LinearLayout
     private lateinit var txTitle: TextView
@@ -65,6 +67,19 @@ class MainActivity : Activity() {
     private lateinit var bgAllOk: TextView
     private lateinit var bgHideBtn: Button
     private var bgForce = false // kullanıcı butondan açtı: her şey tamam olsa da göster
+
+    // Bildirimler kapalı uyarısı (kart ya da "Bildirimsiz kullan" sonrası alttaki küçük yazı)
+    private lateinit var notifCard: LinearLayout
+    private lateinit var notifText: TextView
+    private lateinit var notifHint: TextView
+    private var notifProblem = Notif.Problem.NONE
+    private var notifAskAt = 0L // butonla izin penceresi istendiği an (pencere hiç açılmadıysa ayarlara geç)
+
+    // "Sen yokken X dosya geldi"
+    private lateinit var missedCard: LinearLayout
+    private lateinit var missedTitle: TextView
+    private lateinit var missedList: LinearLayout
+    private var missedShown = "-"
 
     // İlk açılış sırası: bildirim izni > arka plan penceresi > eşleştirme kartı
     private lateinit var pairCard: LinearLayout
@@ -163,6 +178,12 @@ class MainActivity : Activity() {
         st.addView(statusView)
         col.addView(card(st))
 
+        // Bildirimler kapalı uyarısı ve kaçırılan dosyalar: arka plan kartının üstünde
+        buildNotifCard()
+        col.addView(notifCard)
+        buildMissedCard()
+        col.addView(missedCard)
+
         // Arka planda çalışma: gereken ayarlar tamamlanana kadar üstte durur
         buildBgCard()
         col.addView(bgCard)
@@ -241,16 +262,27 @@ class MainActivity : Activity() {
             )
         )
 
+        // "Bildirimsiz kullan" dendiyse: altta küçük, dokununca ayarı açan yazı
+        notifHint = label("Bildirimler kapalı (açmak için dokun)", 12f, false, cRedText)
+        notifHint.gravity = Gravity.CENTER
+        notifHint.setPadding(0, dp(4), 0, dp(8))
+        notifHint.setOnClickListener { openNotif() }
+        col.addView(notifHint)
+
         val sv = ScrollView(this)
         sv.setBackgroundColor(cBg)
         sv.addView(col)
         scroll = sv
         setContentView(sv)
 
-        if (Build.VERSION.SDK_INT >= 33 &&
+        // Eski sürümler izni her açılışta istiyordu: arka plan sorusunu görmüş kullanıcıya izin zaten sorulmuştur
+        if (Prefs.bgAsked(this)) Prefs.setNotifAsked(this)
+        if (Build.VERSION.SDK_INT >= 33 && !Prefs.notifAsked(this) &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
+            // Sadece ilk açılışta bir kez; sonrası "Bildirimleri aç" butonuyla.
             // Arka plan sorusu bildirim izni penceresi kapanınca gelir (üst üste binmesin)
+            Prefs.setNotifAsked(this)
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         } else {
             handler.post { askBackgroundOnce() }
@@ -263,13 +295,150 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refreshBg() // ayarlardan dönünce kartı güncelle
+        refreshNotif() // bildirimler açıldıysa kırmızı kart/alt yazı kaybolur
+        refreshMissed()
         if (pairNext && Background.allDone(this)) focusPairing() // arka plan ayarları bitti: sıradaki adım eşleştirme
         handler.post(refresh)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        refreshNotif()
         if (requestCode == 1) handler.post { askBackgroundOnce() }
+        if (requestCode == 2) {
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            // Sistem pencereyi hiç göstermeden reddettiyse (daha önce kalıcı reddedilmiş) ayar sayfasına geç
+            if (!granted && System.currentTimeMillis() - notifAskAt < 600) Notif.openSettings(this, notifProblem)
+        }
+    }
+
+    private fun buildNotifCard() {
+        notifText = label("", 13f, false, cText)
+        val open = button("Bildirimleri aç", true) { openNotif() }
+        val skip = button("Bildirimsiz kullan") {
+            Prefs.setNotifSkip(this)
+            refreshNotif()
+        }
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        for ((i, b) in listOf(open, skip).withIndex()) {
+            val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            lp.topMargin = dp(8)
+            if (i == 0) lp.rightMargin = dp(4) else lp.leftMargin = dp(4)
+            b.layoutParams = lp
+            b.textSize = 14f
+            row.addView(b)
+        }
+        notifCard = card(label("Bildirimler kapalı", 17f, true, cRedText), notifText, row)
+        notifCard.background = shape(cRedCard, 22)
+        notifCard.visibility = View.GONE
+    }
+
+    private fun refreshNotif() {
+        if (!::notifCard.isInitialized) return
+        notifProblem = Notif.problem(this)
+        notifText.text = when (notifProblem) {
+            Notif.Problem.INCOMING_SILENT ->
+                "\"Gelen dosyalar\" bildirimi sessize alınmış. PC'den dosya geldiğinde fark etmeyebilirsin."
+            Notif.Problem.BRIDGE_OFF ->
+                "\"Bağlantı\" bildirimi kapalı. Bildirimdeki Dosya gönder butonu görünmez."
+            else ->
+                "Bildirimler kapalı. PC'den dosya geldiğinde haber veremem ve bildirimdeki Dosya gönder butonu görünmez."
+        }
+        val bad = notifProblem != Notif.Problem.NONE
+        val skip = Prefs.notifSkip(this)
+        notifCard.visibility = if (bad && !skip) View.VISIBLE else View.GONE
+        notifHint.text = if (notifProblem == Notif.Problem.INCOMING_SILENT) "Gelen dosya bildirimi sessiz (açmak için dokun)"
+        else "Bildirimler kapalı (açmak için dokun)"
+        notifHint.visibility = if (bad && skip) View.VISIBLE else View.GONE
+    }
+
+    /** İzin hiç sorulmadıysa sistem penceresi; reddedildiyse ya da kanal kapalıysa ayar sayfası. */
+    private fun openNotif() {
+        val p = Notif.problem(this)
+        if (p == Notif.Problem.APP_OFF && Build.VERSION.SDK_INT >= 33 && !Prefs.notifAsked(this) &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            Prefs.setNotifAsked(this)
+            notifProblem = p
+            notifAskAt = System.currentTimeMillis()
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
+            return
+        }
+        if (!Notif.openSettings(this, p)) {
+            Toast.makeText(this, "Ayar sayfası açılamadı: Ayarlar > Uygulamalar > Tessa Phone > Bildirimler", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun buildMissedCard() {
+        missedTitle = label("", 17f, true)
+        missedList = LinearLayout(this)
+        missedList.orientation = LinearLayout.VERTICAL
+        missedCard = card(
+            missedTitle,
+            label("Dokununca açılır.", 12f, false, cSub),
+            missedList,
+            button("Tamam") {
+                Prefs.clearMissed(this)
+                refreshMissed()
+            }
+        )
+        missedCard.visibility = View.GONE
+    }
+
+    /** Kaçırılan dosyalar listesi değiştiyse kartı yeniden çizer (uygulama açıkken gelenler de görünür). */
+    private fun refreshMissed() {
+        if (!::missedCard.isInitialized) return
+        val raw = Prefs.missedRaw(this)
+        if (raw == missedShown) return
+        missedShown = raw
+        val items = Prefs.missed(this)
+        missedCard.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
+        missedList.removeAllViews()
+        if (items.isEmpty()) return
+        missedTitle.text = "Sen yokken " + items.size + " dosya geldi"
+        val recent = items.reversed() // en yeni üstte
+        for (m in recent.take(5)) {
+            val t = label(m.name, 14f, false, cAccent)
+            t.maxLines = 1
+            t.ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+            t.setPadding(dp(12), dp(10), dp(12), dp(10))
+            t.background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x33FFFFFF), shape(cField, 12), null
+            )
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.topMargin = dp(6)
+            t.layoutParams = lp
+            t.setOnClickListener { openMissed(m) }
+            missedList.addView(t)
+        }
+        if (recent.size > 5) {
+            missedList.addView(label("ve " + (recent.size - 5) + " dosya daha", 12f, false, cSub).also {
+                it.setPadding(0, dp(6), 0, 0)
+            })
+        }
+    }
+
+    private fun openMissed(m: Prefs.Missed) {
+        val uri = Uri.parse(m.uri)
+        val exists = try {
+            contentResolver.openFileDescriptor(uri, "r")?.close()
+            true
+        } catch (e: Exception) {
+            false
+        }
+        if (!exists) {
+            Toast.makeText(this, "Dosya bulunamadı (silinmiş olabilir)", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val view = Intent(Intent.ACTION_VIEW)
+        view.setDataAndType(uri, m.mime.ifEmpty { "*/*" })
+        view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            startActivity(view)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Bu dosyayı açacak uygulama yok", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun buildBgCard() {
@@ -414,6 +583,8 @@ class MainActivity : Activity() {
             (if (Prefs.pin(this).length >= 16) "\nGüvenlik parmak izi: " + Prefs.pin(this).take(16).chunked(4).joinToString(" ") else "")
         val on = paired && State.online
         dotView.background = shape(if (on) 0xFF7BE0A4.toInt() else 0xFFFFC857.toInt(), 6)
+
+        refreshMissed() // uygulama açıkken gelenler de hemen görünsün (değişmediyse bir şey yapmaz)
 
         val xs = Xfer.state
         txCard.visibility = if (xs == 0) View.GONE else View.VISIBLE

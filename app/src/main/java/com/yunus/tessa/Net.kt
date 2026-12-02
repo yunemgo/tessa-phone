@@ -59,6 +59,49 @@ object Prefs {
     fun setOemDone(c: Context, v: Boolean) {
         sp(c).edit().putBoolean("oemDone", v).apply()
     }
+    /** Bildirim izni penceresi bir kez gösterildi: bir daha kendiliğinden açılmaz (sadece butonla). */
+    fun notifAsked(c: Context): Boolean = sp(c).getBoolean("notifAsked", false)
+    fun setNotifAsked(c: Context) {
+        sp(c).edit().putBoolean("notifAsked", true).apply()
+    }
+    /** Kullanıcı "Bildirimsiz kullan" dedi: kırmızı kart bir daha çıkmaz, altta küçük yazı kalır. */
+    fun notifSkip(c: Context): Boolean = sp(c).getBoolean("notifSkip", false)
+    fun setNotifSkip(c: Context) {
+        sp(c).edit().putBoolean("notifSkip", true).apply()
+    }
+
+    /** Bildirim gösterilemezken gelen dosyalar ("Sen yokken X dosya geldi"). */
+    class Missed(val name: String, val mime: String, val uri: String)
+    private val missedLock = Any()
+    fun missedRaw(c: Context): String = sp(c).getString("missed", "") ?: ""
+    fun missed(c: Context): List<Missed> {
+        val out = ArrayList<Missed>()
+        try {
+            val a = org.json.JSONArray(missedRaw(c).ifEmpty { "[]" })
+            for (i in 0 until a.length()) {
+                val o = a.getJSONObject(i)
+                out.add(Missed(o.optString("n"), o.optString("m"), o.optString("u")))
+            }
+        } catch (e: Exception) {
+        }
+        return out
+    }
+    fun addMissed(c: Context, name: String, mime: String, uri: String) {
+        synchronized(missedLock) {
+            val a = try {
+                org.json.JSONArray(missedRaw(c).ifEmpty { "[]" })
+            } catch (e: Exception) {
+                org.json.JSONArray()
+            }
+            a.put(org.json.JSONObject().put("n", name).put("m", mime).put("u", uri))
+            while (a.length() > 50) a.remove(0)
+            sp(c).edit().putString("missed", a.toString()).apply()
+        }
+    }
+    fun clearMissed(c: Context) {
+        synchronized(missedLock) { sp(c).edit().remove("missed").apply() }
+    }
+
     fun clear(c: Context) {
         sp(c).edit().clear().apply()
     }
