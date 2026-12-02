@@ -3,6 +3,11 @@
 En yeni sürüm en üstte. Uygulama açıksa güncellemek için: Tessa Phone > Güncellemeyi denetle.
 Tüm sürümler: [Releases](https://github.com/yunemgo/tessa-phone/releases)
 
+## v16 (2026-12-03)
+- Bildirimler kapalıysa ana ekranda uyarı çıkıyor. "Bildirimleri aç" butonu doğrudan ilgili ayarı açıyor. İstemezsen "Bildirimsiz kullan"a bas: uyarı bir daha çıkmaz, altta küçük bir hatırlatma kalır.
+- Bildirimler kapalıyken PC'den gelen dosyalar, uygulamayı açınca "Sen yokken X dosya geldi" diye listeleniyor. Dosyaya dokununca açılıyor.
+- Bildirim izni artık sadece ilk açılışta bir kez soruluyor.
+
 ## v15 (2026-12-02)
 - Eşleştirme kartındaki metin, kodun PC'de nerede olduğunu doğru gösterecek şekilde düzeltildi.
 
