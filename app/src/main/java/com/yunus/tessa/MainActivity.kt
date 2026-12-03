@@ -696,7 +696,7 @@ class MainActivity : Activity() {
             for (h in hosts) {
                 try {
                     val fp = Net.captureFingerprint(h) ?: throw java.io.IOException("güvenli bağlantı kurulamadı")
-                    val r = Net.pair(h, code, Build.MODEL ?: "Tablet", fp)
+                    val r = Net.pair(h, code, Build.MODEL ?: "Android", fp)
                     Prefs.savePair(app, h, r.first, r.second, fp)
                     Net.pin = fp
                     runOnUiThread {

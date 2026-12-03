@@ -308,6 +308,7 @@ object Net {
             c.outputStream.close()
             val rc = c.responseCode
             if (rc == 403) throw IOException("Kod yanlış")
+            if (rc == 409) throw IOException("PC'de en fazla 4 cihaz eşleşebilir. Önce PC'de Ayarlar > Cihazlar'dan birini kaldır.")
             if (rc < 200 || rc > 299) throw IOException("HTTP $rc")
             val j = JSONObject(c.inputStream.bufferedReader().readText())
             return Pair(j.getString("token"), j.optString("pc", host))

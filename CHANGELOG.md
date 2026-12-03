@@ -3,6 +3,9 @@
 En yeni sürüm en üstte. Uygulama açıksa güncellemek için: Tessa Phone > Güncellemeyi denetle.
 Tüm sürümler: [Releases](https://github.com/yunemgo/tessa-phone/releases)
 
+## v19 (2026-12-03)
+- PC'de 4 cihaz eşleşmişken yeni eşleşme denenirse "HTTP 409" yerine ne yapılacağını söyleyen bir mesaj çıkıyor.
+
 ## v18 (2026-12-03)
 - Hızlı ayar kutucuğu dokunduğun anda tepki veriyor: kapatırken hemen sönük renge geçip "Kapanıyor...", açarken hemen renklenip "Açılıyor..." yazıyor. İş bitince "Kapalı", "Bağlı" ya da "Bağlanıyor" görünüyor.
 - Kutucuğa art arda basınca artık açılıp kapanıp durmuyor: ilk dokunuştan sonraki birkaç saniyedeki basmalar yok sayılıyor.
