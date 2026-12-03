@@ -108,6 +108,17 @@ object Prefs {
         synchronized(missedLock) { sp(c).edit().remove("missed").apply() }
     }
 
+    /** Ayarlar > "Ekran görüntülerini otomatik gönder". */
+    fun autoShot(c: Context): Boolean = sp(c).getBoolean("autoShot", false)
+    fun setAutoShot(c: Context, v: Boolean) {
+        sp(c).edit().putBoolean("autoShot", v).apply()
+    }
+    /** Otomatik gönderilen son ekran görüntüsünün numarası (aynısı iki kez gitmesin). */
+    fun lastShot(c: Context): Long = sp(c).getLong("lastShot", -1L)
+    fun setLastShot(c: Context, id: Long) {
+        sp(c).edit().putLong("lastShot", id).apply()
+    }
+
     fun clear(c: Context) {
         val tile = tileAdded(c) // kutucuk panelde durmaya devam ediyor
         sp(c).edit().clear().putBoolean("tileAdded", tile).apply()
@@ -120,13 +131,16 @@ object State {
     @Volatile var online: Boolean = false
     /** Bağlantı servisi şu an çalışıyor mu (hızlı ayar kutucuğu ve Paylaş akışı bakar). */
     @Volatile var running: Boolean = false
+    /** Bağlı olunan ağın adı (PC söyler; Android ağ adını konum izni olmadan vermiyor). Bilinmiyorsa boş. */
+    @Volatile var net: String = ""
 }
 
 /**
  * PC'ye gönderilecek bir dosya: ya önbellekteki kopya ([file]) ya da yer yetmediği için
  * kopyalanmadan doğrudan okunan paylaşılan dosya ([uri]). [size] her zaman bilinir (PC Content-Length ister).
+ * [origin]: dosyanın asıl adresi (Geçmiş'te açmak / tekrar göndermek için; erişim kalmadıysa kullanılamaz).
  */
-class Outgoing(val name: String, val size: Long, val file: File?, val uri: android.net.Uri?) {
+class Outgoing(val name: String, val size: Long, val file: File?, val uri: android.net.Uri?, val origin: android.net.Uri? = null) {
     fun open(ctx: Context): InputStream =
         file?.inputStream()
             ?: ctx.contentResolver.openInputStream(uri!!)
@@ -145,7 +159,8 @@ object Net {
     const val HTTP_PORT = 53330
     const val UDP_PORT = 53331
 
-    class Item(val id: String, val name: String, val mime: String, val size: Long)
+    /** [text]: PC'den gelen metin (Tessa Win v26+). Doluysa dosya indirilmez, metin bildirimi gösterilir. */
+    class Item(val id: String, val name: String, val mime: String, val size: Long, val text: String? = null)
     class AuthException : IOException("eşleşme geçersiz")
     class CancelledException : IOException("iptal edildi")
 
@@ -339,8 +354,11 @@ object Net {
             val list = ArrayList<Item>()
             for (i in 0 until a.length()) {
                 val o = a.getJSONObject(i)
-                list.add(Item(o.getString("id"), o.getString("name"), o.optString("mime", "application/octet-stream"), o.optLong("size", -1)))
+                val text = if (o.has("text") && !o.isNull("text")) o.getString("text") else null
+                list.add(Item(o.getString("id"), o.getString("name"), o.optString("mime", "application/octet-stream"), o.optLong("size", -1), text))
             }
+            // Tessa Win v27+: cihazın bağlı olduğu ağın adı
+            State.net = if (j.has("net") && !j.isNull("net")) j.getString("net") else ""
             return list
         } finally {
             if (pollConn === c) pollConn = null
@@ -390,6 +408,23 @@ object Net {
                 }
             }
             check(c)
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** PC'nin panosuna metin (Tessa Win v26+). Eski PC sürümü yolu tanımazsa (404) false döner. */
+    fun sendText(host: String, token: String, text: String): Boolean {
+        val body = text.toByteArray(Charsets.UTF_8)
+        val c = open(host, "/text", "POST", token, 15000)
+        c.doOutput = true
+        c.setFixedLengthStreamingMode(body.size)
+        c.setRequestProperty("Content-Type", "text/plain; charset=utf-8")
+        try {
+            c.outputStream.use { it.write(body) }
+            if (c.responseCode == 404) return false
+            check(c)
+            return true
         } finally {
             c.disconnect()
         }
@@ -447,6 +482,7 @@ object Sender {
         var anyBig = false
         for (item in files) {
             val name = item.name
+            // Uygulamadaki aktarım kartı her boyutta; ilerleme bildirimi sadece 100 MB ve üstünde
             val big = item.size >= Xfer.BIG
             if (big) anyBig = true
             try {
@@ -455,11 +491,10 @@ object Sender {
                     if (Xfer.cancel) throw Net.CancelledException()
                     Xfer.update(ctx, sent)
                 }
-                val cb: ((Long) -> Unit)? = if (big) progress else null
                 val src = { item.open(ctx) }
-                if (big) Xfer.begin(ctx, true, name, item.size)
+                Xfer.begin(ctx, true, name, item.size, false, big)
                 try {
-                    Net.upload(h, token, name, item.size, src, cb, pdf && Net.isOffice(name))
+                    Net.upload(h, token, name, item.size, src, progress, pdf && Net.isOffice(name))
                 } catch (e: Net.AuthException) {
                     throw e
                 } catch (e: Net.CancelledException) {
@@ -467,18 +502,22 @@ object Sender {
                 } catch (e: IOException) {
                     h = Net.resolveHost(ctx) ?: throw e
                     host = h
-                    if (big) Xfer.begin(ctx, true, name, item.size)
-                    Net.upload(h, token, name, item.size, src, cb, pdf && Net.isOffice(name))
+                    Xfer.begin(ctx, true, name, item.size, false, big)
+                    Net.upload(h, token, name, item.size, src, progress, pdf && Net.isOffice(name))
                 }
-                if (big) Xfer.finish(ctx, true, "")
+                Xfer.finish(ctx, true, "")
                 ok++
+                try {
+                    History.add(ctx, false, name, History.mimeOf(name), item.size, (item.origin ?: item.uri)?.toString())
+                } catch (x: Exception) {
+                }
             } catch (e: Net.CancelledException) {
                 err = "iptal edildi"
                 // "Uygulamayı kapat" ile iptal edildiyse bildirim çubuğunda Tessa bildirimi kalmasın
-                if (big) { if (Prefs.closed(ctx)) Xfer.clear(ctx) else Xfer.finish(ctx, false, "İptal edildi") }
+                if (Prefs.closed(ctx)) Xfer.clear(ctx) else Xfer.finish(ctx, false, "İptal edildi")
             } catch (e: Exception) {
                 err = e.message ?: e.toString()
-                if (big) Xfer.finish(ctx, false, "Gönderilemedi")
+                Xfer.finish(ctx, false, "Gönderilemedi")
             } finally {
                 item.cleanup()
             }
@@ -486,5 +525,38 @@ object Sender {
         if (anyBig) return
         val anyPdf = pdf && files.any { Net.isOffice(it.name) }
         if (err == null) toast(ctx, "PC'ye gönderildi ($ok)" + (if (anyPdf) " · PDF'e PC'de çevriliyor" else "")) else toast(ctx, "Gönderilemedi: $err")
+    }
+
+    /**
+     * Metni PC'ye gönderir: PC panosuna kopyalanır (Tessa Win v26+). Eski PC sürümünde ya da 1 MB'den uzunsa
+     * metin dosyası (Not_....txt) olarak gider. Arka planda çalışır.
+     */
+    fun sendText(ctx: Context, text: String) {
+        if (text.isEmpty()) return
+        val app = ctx.applicationContext
+        Thread {
+            Net.pin = Prefs.pin(app)
+            val token = Prefs.token(app)
+            try {
+                val host = Net.resolveHost(app) ?: throw IOException("PC'ye ulaşılamadı. Tessa Win açık mı, telefonla PC aynı Wi-Fi'da mı?")
+                val bytes = text.toByteArray(Charsets.UTF_8).size
+                val asClip = bytes <= 1024 * 1024 && Net.sendText(host, token, text)
+                if (!asClip) {
+                    val f = File(app.cacheDir, "share_" + System.nanoTime() + ".txt")
+                    try {
+                        f.writeText(text)
+                        Net.upload(host, token, "Not_" + System.currentTimeMillis() + ".txt", f.length(), { f.inputStream() })
+                    } finally {
+                        f.delete()
+                    }
+                    toast(app, "PC'ye metin dosyası olarak gönderildi")
+                } else {
+                    toast(app, "Metin PC'nin panosuna kopyalandı")
+                }
+                History.add(app, false, "Metin", "text/plain", bytes.toLong(), null, text)
+            } catch (e: Exception) {
+                toast(app, "Metin gönderilemedi: " + (e.message ?: e.toString()))
+            }
+        }.start()
     }
 }

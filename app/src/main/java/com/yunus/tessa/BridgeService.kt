@@ -19,12 +19,15 @@ class BridgeService : Service() {
     private var wifiLock: WifiManager.WifiLock? = null
     private var lastText = ""
     private val done = LinkedHashSet<String>()
+    private var shots: ShotWatcher? = null
 
     companion object {
         const val ACTION_STOP = "com.yunus.tessa.STOP"
         const val ACTION_CANCEL = "com.yunus.tessa.CANCEL"
         const val ACTION_DISMISS = "com.yunus.tessa.DISMISS"
         const val ACTION_SEND = "com.yunus.tessa.SEND_FILES"
+        /** Ayarlar'da "Ekran görüntülerini otomatik gönder" ya da izin değişti: izlemeyi yeniden değerlendir. */
+        const val ACTION_SHOTS = "com.yunus.tessa.SHOTS"
 
         /**
          * Gönderilecek dosyaları servise taşıyan Intent. Kopyalanmamış (doğrudan) dosyaların adresleri ClipData'ya
@@ -35,6 +38,7 @@ class BridgeService : Service() {
             i.putExtra("names", items.map { it.name }.toTypedArray())
             i.putExtra("sizes", items.map { it.size }.toLongArray())
             i.putExtra("paths", items.map { it.file?.absolutePath ?: "" }.toTypedArray())
+            i.putExtra("origins", items.map { it.origin?.toString() ?: "" }.toTypedArray())
             i.putExtra("pdf", pdf)
             var clip: android.content.ClipData? = null
             for (it in items) {
@@ -54,16 +58,19 @@ class BridgeService : Service() {
             val names = i.getStringArrayExtra("names") ?: return emptyList()
             val sizes = i.getLongArrayExtra("sizes") ?: return emptyList()
             val paths = i.getStringArrayExtra("paths") ?: return emptyList()
+            val origins = i.getStringArrayExtra("origins")
+            fun originOf(n: Int): android.net.Uri? =
+                if (origins != null && n < origins.size && origins[n].isNotEmpty()) android.net.Uri.parse(origins[n]) else null
             val clip = i.clipData
             var k = 0
             val out = ArrayList<Outgoing>()
             for (n in names.indices) {
                 if (n >= sizes.size || n >= paths.size) break
                 if (paths[n].isNotEmpty()) {
-                    out.add(Outgoing(names[n], sizes[n], java.io.File(paths[n]), null))
+                    out.add(Outgoing(names[n], sizes[n], java.io.File(paths[n]), null, originOf(n)))
                 } else {
                     val u = if (clip != null && k < clip.itemCount) clip.getItemAt(k++).uri else null
-                    if (u != null) out.add(Outgoing(names[n], sizes[n], null, u))
+                    if (u != null) out.add(Outgoing(names[n], sizes[n], null, u, originOf(n) ?: u))
                 }
             }
             return out
@@ -115,6 +122,10 @@ class BridgeService : Service() {
                 t.start()
             }
         }
+        if (intent?.action == ACTION_SHOTS) {
+            if (running) shots?.refresh() else stopSelf()
+            return if (running) START_STICKY else START_NOT_STICKY
+        }
         if (intent?.action == ACTION_CANCEL) {
             Xfer.cancel = true
             if (!running) stopSelf()
@@ -158,6 +169,10 @@ class BridgeService : Service() {
             t.isDaemon = true
             t.start()
             worker = t
+            // Yeni ekran görüntülerini izle (ayar açık ve tam erişim varsa); sistem haber verir, ek pil harcamaz
+            val w = ShotWatcher(applicationContext)
+            shots = w
+            w.refresh()
         }
         return START_STICKY
     }
@@ -165,6 +180,8 @@ class BridgeService : Service() {
     /** Döngüyü, bekleyen bağlantıyı ve WifiLock'u bırakır. Servis her durduğunda çağrılır. */
     private fun stopWork() {
         running = false
+        shots?.stop()
+        shots = null
         Net.abortPoll()          // 40 sn'lik bekleyen poll'u hemen kes
         worker?.interrupt()      // bekleme (sleep) varsa uyandır
         worker = null
@@ -276,13 +293,23 @@ class BridgeService : Service() {
             Net.ack(host, token, item.id)
             return
         }
+        val text = item.text
+        if (text != null) {
+            // PC'den metin: dosya indirilmez, "Metin geldi" bildirimi (Kopyala, bağlantıysa Aç) ve Geçmiş
+            val hid = History.add(this, true, "Metin", "text/plain", text.toByteArray(Charsets.UTF_8).size.toLong(), null, text)
+            if (running) TextIn.notify(this, hid, text)
+            done.add(item.id)
+            if (done.size > 200) done.remove(done.first())
+            Net.ack(host, token, item.id)
+            return
+        }
         var saved: android.net.Uri? = null
+        // Uygulamadaki aktarım kartı her boyutta; ilerleme bildirimi sadece 100 MB ve üstünde
         val big = item.size >= Xfer.BIG
-        if (big) Xfer.begin(this, false, item.name, item.size)
+        Xfer.begin(this, false, item.name, item.size, false, big)
         try {
             Net.download(host, token, item.id) { input ->
-                val src: java.io.InputStream = if (big) CountingInput(this, input) else input
-                saved = Store.save(this, item.name, item.mime, src)
+                saved = Store.save(this, item.name, item.mime, CountingInput(this, input))
             }
         } catch (e: Net.CancelledException) {
             // Kullanıcı iptal etti: PC'deki kopya da düşsün, tekrar denenmesin
@@ -294,14 +321,14 @@ class BridgeService : Service() {
             if (running) Xfer.finish(this, false, "İptal edildi") else Xfer.clear(this)
             return
         } catch (e: Exception) {
-            if (big) {
-                if (running) Xfer.finish(this, false, "Kesildi, yeniden denenecek") else Xfer.clear(this)
-            }
+            if (running) Xfer.finish(this, false, "Kesildi, yeniden denenecek") else Xfer.clear(this)
             throw e
         }
         val u = saved ?: throw IOException("kaydedilemedi")
-        if (big) {
-            if (running) Xfer.finish(this, true, "") else Xfer.clear(this)
+        if (running) Xfer.finish(this, true, "") else Xfer.clear(this)
+        try {
+            History.add(this, true, item.name, item.mime, item.size, u.toString())
+        } catch (x: Exception) {
         }
         // Dosya kaydedildi; uygulama kapatıldıysa bildirim çubuğuna bir şey koyma
         val alerted = running && Notif.incomingAlerts(this)

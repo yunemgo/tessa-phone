@@ -3,6 +3,18 @@
 En yeni sürüm en üstte. Uygulama açıksa güncellemek için: Tessa Phone > Güncellemeyi denetle.
 Tüm sürümler: [Releases](https://github.com/yunemgo/tessa-phone/releases)
 
+## v20 (2026-12-03)
+- Yeni düzen: altta Ana, Geçmiş ve Ayarlar. Geniş ekranda (tablet) Ana ile Geçmiş yan yana.
+  - Ana: bağlantı durumu ("Bağlı: PC · ağ adı"), büyük butonlar (Dosya gönder, Fotoğraf / video, Son ekran görüntüsü, Metin gönder), aktarım kartı, son gelen 5 öğe. Bir ayar eksikse üstte uyarı şeridi çıkar; dokununca o ayara gider.
+  - Geçmiş: gelen ve giden her şey tarihe göre (Bugün, Dün...). Süzgeçler: Hepsi, Gelen, Giden, Görsel, Belge, Metin. Her öğede Aç, Paylaş, Tekrar gönder, Sil. Silinmiş dosyalarda "silindi" yazar. Üstte "Klasörü aç".
+  - Ayarlar: eşleştirme, bağlantı ayrıntıları (IP adresi ve güvenlik parmak izi artık burada), arka planda çalışma, bildirimler, hızlı ayar kutucuğu.
+- Metin gönderme, iki yönde (PC'de Tessa Win v26 gerekir):
+  - "Metin gönder" ya da Paylaş > Tessa ile gönderilen metin PC'nin panosuna kopyalanır (eskiden .txt dosyası olarak gidiyordu).
+  - PC'den gelen metin "Metin geldi" bildirimiyle gelir: önizleme, Kopyala ve metin bir bağlantıysa Aç.
+- Ekran görüntülerini otomatik gönder (Ayarlar): ekran görüntüsü alınca PC'ye kendiliğinden gider. Ek pil harcamaz. Android 14'te "Sadece seçili fotoğraflar" izni verildiyse "Tam erişim gerekiyor" uyarısı ve "İzni değiştir" butonu çıkar.
+- Aktarım kartı artık her boyutta görünür: yüzde, hız, kalan süre ve İptal (bildirimdeki ilerleme yine sadece 100 MB ve üstünde).
+- Geçmiş'te Sil: Tessa'nın kaydettiği dosyalarda "Sadece listeden kaldır / Dosyayı da sil" diye sorar. Gönderdiğin dosyalar sadece listeden kalkar, telefondaki asıl dosyaya dokunulmaz.
+
 ## v19 (2026-12-03)
 - PC'de 4 cihaz eşleşmişken yeni eşleşme denenirse "HTTP 409" yerine ne yapılacağını söyleyen bir mesaj çıkıyor.
 

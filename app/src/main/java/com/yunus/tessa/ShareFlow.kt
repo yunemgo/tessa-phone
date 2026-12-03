@@ -48,8 +48,17 @@ object ShareFlow {
         private lateinit var msg: TextView
         private lateinit var spin: ProgressBar
 
+        /** Sadece metin paylaşıldı: dosya hazırlanmaz, metin PC panosuna gider. */
+        private val textOnly: String? = if (uris.isEmpty() && !text.isNullOrBlank()) text else null
+
         fun begin() {
             val app = act.applicationContext
+            if (textOnly != null) {
+                items = emptyList()
+                buildDialog()
+                attempt()
+                return
+            }
             Thread {
                 val r = ShareActivity.prepare(app, uris, text)
                 synchronized(lock) {
@@ -139,7 +148,11 @@ object ShareFlow {
         private fun send(ready: List<Outgoing>) {
             over = true
             close()
-            if (ready.isEmpty()) {
+            val t = textOnly
+            if (t != null) {
+                Toast.makeText(act, "Metin PC'ye gönderiliyor...", Toast.LENGTH_SHORT).show()
+                Sender.sendText(act, t)
+            } else if (ready.isEmpty()) {
                 Toast.makeText(act, "Dosya okunamadı", Toast.LENGTH_LONG).show()
             } else {
                 Toast.makeText(act, "PC'ye gönderiliyor...", Toast.LENGTH_SHORT).show()

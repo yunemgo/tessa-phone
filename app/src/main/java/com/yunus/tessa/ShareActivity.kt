@@ -141,14 +141,14 @@ class ShareActivity : Activity() {
                     val fits = if (size >= 0) free > size + SPACE_MARGIN else free > SPACE_MARGIN
                     if (fits) {
                         when (val r = copy(ctx, u, n, size)) {
-                            is CopyResult.Done -> { out.add(Outgoing(n, r.file.length(), r.file, null)); continue }
+                            is CopyResult.Done -> { out.add(Outgoing(n, r.file.length(), r.file, null, u)); continue }
                             CopyResult.Cancelled -> continue
                             CopyResult.Failed -> {} // aşağıda doğrudan gönderilir
                         }
                     }
                     // Yer yok: kopyalamadan, paylaşılan dosyadan doğrudan gönder (PC boyutu bilmek ister)
                     val len = if (size >= 0) size else measure(ctx, u)
-                    if (len >= 0) out.add(Outgoing(n, len, null, u))
+                    if (len >= 0) out.add(Outgoing(n, len, null, u, u))
                 } catch (e: Exception) {
                 }
             }

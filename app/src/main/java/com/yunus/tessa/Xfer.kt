@@ -10,8 +10,8 @@ import java.io.InputStream
 import java.util.Locale
 
 /**
- * 100 MB ve üstü aktarımların ilerleme durumu. Uygulama ekranı ve bildirim buradan beslenir.
- * Küçük dosyalarda hiç kullanılmaz (hiçbir şey görünmez).
+ * Aktarımın ilerleme durumu. Uygulamadaki aktarım kartı her boyutta buradan beslenir;
+ * ilerleme bildirimi sadece 100 MB ve üstünde ([notif]) gösterilir.
  */
 object Xfer {
     const val BIG = 100L * 1024 * 1024
@@ -26,10 +26,13 @@ object Xfer {
     @Volatile var startMs = 0L
     @Volatile var cancel = false
     @Volatile var msg = ""
+    @Volatile var notif = true       // bildirim gösterilsin mi (100 MB ve üstü)
+    @Volatile var endMs = 0L         // bittiği an (küçük aktarımların kartı birkaç saniye sonra kaybolur)
     private var lastNotif = 0L
 
-    fun begin(ctx: Context, up: Boolean, name: String, total: Long, preparing: Boolean = false) {
+    fun begin(ctx: Context, up: Boolean, name: String, total: Long, preparing: Boolean = false, notify: Boolean = true) {
         Store.ensureChannels(ctx)
+        this.notif = notify
         this.up = up
         this.name = name
         this.total = total
@@ -40,13 +43,13 @@ object Xfer {
         this.startMs = System.currentTimeMillis()
         this.state = 1
         lastNotif = 0L
-        notifyProgress(ctx)
+        if (notify) notifyProgress(ctx)
     }
 
     fun update(ctx: Context, d: Long) {
         done = d
         val now = System.currentTimeMillis()
-        if (now - lastNotif > 700) {
+        if (notif && now - lastNotif > 700) {
             lastNotif = now
             notifyProgress(ctx)
         }
@@ -57,7 +60,8 @@ object Xfer {
         msg = message
         state = if (ok) 2 else 3
         preparing = false
-        notifyDone(ctx)
+        endMs = System.currentTimeMillis()
+        if (notif) notifyDone(ctx)
     }
 
     fun clear(ctx: Context) {
@@ -79,7 +83,9 @@ object Xfer {
 
     private fun fmtSize(b: Long): String =
         if (b >= 1073741824L) String.format(Locale.US, "%.1f GB", b / 1073741824.0)
-        else String.format(Locale.US, "%d MB", b / 1048576L)
+        else if (b >= 10L * 1048576L) String.format(Locale.US, "%d MB", b / 1048576L)
+        else if (b >= 1048576L) String.format(Locale.US, "%.1f MB", b / 1048576.0)
+        else String.format(Locale.US, "%d KB", b / 1024L)
 
     private fun fmtTime(sec: Long): String {
         if (sec < 60) return "$sec sn"
@@ -95,9 +101,10 @@ object Xfer {
         val secs = (System.currentTimeMillis() - startMs) / 1000.0
         if (secs > 1.0 && done > 0) {
             val speed = done / secs
-            sb.append(" · ").append(String.format(Locale.US, "%.1f MB/sn", speed / 1048576.0))
+            if (speed >= 1048576.0) sb.append(" · ").append(String.format(Locale.US, "%.1f MB/sn", speed / 1048576.0))
+            else sb.append(" · ").append(String.format(Locale.US, "%d KB/sn", (speed / 1024.0).toLong()))
             val left = ((total - done) / speed).toLong()
-            sb.append(" · ").append(fmtTime(left))
+            sb.append(" · kalan ").append(fmtTime(left))
         }
         return sb.toString()
     }

@@ -41,22 +41,31 @@ Her şey tamamsa kart kaybolur. Sonra kontrol etmek için ana ekrandaki **Arka p
 ## Eşleşme
 1. PC'de Tessa'nın kurulum sihirbazındaki **Telefonu eşleştir** adımında 6 haneli kod görünür
    (sonradan: adanın üstüne gel > sağ üstteki dişli > Ayarlar).
-2. Telefonda Tessa'da kodu yaz, **Eşleştir**.
+2. Telefonda Tessa > **Ayarlar** sekmesinde kodu yaz, **Eşleştir**.
 3. İki ekrandaki **Güvenlik parmak izi** aynı olmalı. Aynıysa bağlantı güvenli.
 
 Telefon ve PC aynı Wi-Fi'da olmalı (ya da PC telefonun hotspot'una bağlı). Telefon PC'yi bulamazsa
 [Tessa Win sık sorunlar](https://github.com/yunemgo/tessa-win#sık-sorunlar) bölümüne bak.
 
 ## Kullanım
-- **Telefondan PC'ye:** Herhangi bir dosyada **Paylaş > Tessa**, ya da Tessa bildirimindeki **Dosya gönder**.
+Uygulamada alt menü: **Ana** (durum, gönderme butonları, aktarım, son gelenler), **Geçmiş** (gelen ve gidenler),
+**Ayarlar** (eşleştirme, bağlantı ayrıntıları, arka planda çalışma, bildirimler). Geniş ekranda Ana ile Geçmiş yan yana.
+
+- **Telefondan PC'ye:** Ana ekrandaki **Dosya gönder**, **Fotoğraf / video**, **Son ekran görüntüsü**, **Metin gönder**;
+  ya da herhangi bir uygulamada **Paylaş > Tessa**, ya da Tessa bildirimindeki **Dosya gönder**.
   Word/PowerPoint/Excel dosyalarında "PDF mi, orijinal mi?" sorusu çıkar; PDF'e çeviriyi PC yapar.
-- **PC'den telefona:** Gelen resim/videolar Galeri'ye, diğer dosyalar İndirilenler'e kaydedilir.
+  Metin PC'nin panosuna kopyalanır.
+- **PC'den telefona:** Gelen resimler Galeri'de Resimler > Tessa'ya, videolar Filmler > Tessa'ya, diğer dosyalar
+  İndirilenler > Tessa'ya kaydedilir. Gelen metin "Metin geldi" bildirimiyle gelir: **Kopyala**, bağlantıysa **Aç**.
+- **Ekran görüntülerini otomatik gönder** (Ayarlar): telefonda ekran görüntüsü alınca PC'ye kendiliğinden gider.
+  Fotoğraflar izni ister; Android 14+'ta "Tümüne izin ver" seçilmeli ("Sadece seçili fotoğraflar"la yeni görüntüler görünmez).
 - **Kapatmak:** Bildirimdeki **Uygulamayı kapat**. Tessa tamamen kapanır, telefon açılışında da başlamaz;
   uygulamayı açınca tekrar çalışır.
 
 ## Gizlilik
 Hiçbir veri toplanmaz. Dosyalar sadece yerel ağda, eşleşmiş PC ile TLS şifreli olarak gider; bulut ya da hesap yok.
-İnternet sadece güncelleme kontrolü için kullanılır.
+İnternet sadece güncelleme kontrolü için kullanılır. Geçmiş listesi sadece telefonda, uygulamanın kendi klasöründe durur.
+Fotoğraflar izni sadece ekran görüntüleri için kullanılır (sen açarsan); konum izni istenmez.
 
 ## Hata bildirimi
 [Issues](https://github.com/yunemgo/tessa-phone/issues) sayfasından yeni kayıt aç: telefon modeli, Android sürümü,
