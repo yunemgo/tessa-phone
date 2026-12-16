@@ -3,6 +3,13 @@
 En yeni sürüm en üstte. Uygulama açıksa güncellemek için: Tessa Phone > Güncellemeyi denetle.
 Tüm sürümler: [Releases](https://github.com/yunemgo/tessa-phone/releases)
 
+## v21 (2026-12-17)
+- Yeni "Dönüştür" ekranı (Ana'daki Dönüştür düğmesi). Paylaş menüsünde "Tessa ile dönüştür" olarak da görünür.
+- Cihazın kendisinde: JPG, PNG, WEBP'ye çevirme, resmi küçültme ve sıkıştırma, resimlerden tek PDF, PDF sayfalarını resme çevirme.
+- PC'de yapılıp cihaza geri gelenler: Word/PowerPoint/Excel'den PDF, PDF'ten Word, Excel ile CSV arası, PDF birleştirme/bölme/sayfa aralığı, videodan MP3/M4A, ses biçimleri, videoyu 720p/480p'ye küçültme. PC bağlı değilse bunlar gri görünür.
+- Sonuçlar İndirilenler/Tessa'ya, resimler Resimler/Tessa'ya kaydedilir. Aç ve Paylaş düğmeleri var, Geçmiş'te "Dönüştürüldü" olarak görünür.
+- PC'deki Tessa eskiyse "PC'yi güncelle" uyarısı çıkar. Dosya başına en fazla 2 GB.
+
 ## v20 (2026-12-03)
 - Yeni düzen: altta Ana, Geçmiş ve Ayarlar. Geniş ekranda (tablet) Ana ile Geçmiş yan yana.
   - Ana: bağlantı durumu ("Bağlı: PC · ağ adı"), büyük butonlar (Dosya gönder, Fotoğraf / video, Son ekran görüntüsü, Metin gönder), aktarım kartı, son gelen 5 öğe. Bir ayar eksikse üstte uyarı şeridi çıkar; dokununca o ayara gider.

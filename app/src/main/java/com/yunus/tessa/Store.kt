@@ -16,9 +16,10 @@ import java.util.concurrent.atomic.AtomicInteger
 object Store {
     private val nid = AtomicInteger(100)
 
-    fun save(ctx: Context, name: String, mime: String, input: InputStream): Uri? {
+    /** [videoToMovies] false: video da İndirilenler/Tessa'ya (dönüştürme sonuçları: resimler Resimler/Tessa, gerisi İndirilenler/Tessa). */
+    fun save(ctx: Context, name: String, mime: String, input: InputStream, videoToMovies: Boolean = true): Uri? {
         val isImage = mime.startsWith("image/")
-        val isVideo = mime.startsWith("video/")
+        val isVideo = videoToMovies && mime.startsWith("video/")
         val values = ContentValues()
         values.put(MediaStore.MediaColumns.DISPLAY_NAME, name)
         values.put(MediaStore.MediaColumns.MIME_TYPE, mime)
@@ -58,12 +59,12 @@ object Store {
         nm.createNotificationChannel(NotificationChannel("incoming", "Gelen dosyalar", NotificationManager.IMPORTANCE_DEFAULT))
     }
 
-    fun notifyReceived(ctx: Context, name: String, mime: String, uri: Uri?) {
+    fun notifyReceived(ctx: Context, name: String, mime: String, uri: Uri?, title: String = "PC'den geldi") {
         try {
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val b = Notification.Builder(ctx, "incoming")
                 .setSmallIcon(android.R.drawable.stat_sys_download_done)
-                .setContentTitle("PC'den geldi")
+                .setContentTitle(title)
                 .setContentText(name)
                 .setAutoCancel(true)
             if (uri != null) {

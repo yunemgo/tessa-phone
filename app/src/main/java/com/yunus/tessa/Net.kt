@@ -159,8 +159,10 @@ object Net {
     const val HTTP_PORT = 53330
     const val UDP_PORT = 53331
 
-    /** [text]: PC'den gelen metin (Tessa Win v26+). Doluysa dosya indirilmez, metin bildirimi gösterilir. */
-    class Item(val id: String, val name: String, val mime: String, val size: Long, val text: String? = null)
+    /** [text]: PC'den gelen metin (Tessa Win v26+). Doluysa dosya indirilmez, metin bildirimi gösterilir.
+     *  [conv]: bu dosya cihazın dönüştürme isteğinin sonucu (iş kimliği, Tessa Win v30+); [cn] işteki sonuç sayısı; [err] dönüştürme hatası (dosya yok). */
+    class Item(val id: String, val name: String, val mime: String, val size: Long, val text: String? = null,
+               val conv: String? = null, val cn: Int = 0, val err: String? = null)
     class AuthException : IOException("eşleşme geçersiz")
     class CancelledException : IOException("iptal edildi")
 
@@ -355,7 +357,9 @@ object Net {
             for (i in 0 until a.length()) {
                 val o = a.getJSONObject(i)
                 val text = if (o.has("text") && !o.isNull("text")) o.getString("text") else null
-                list.add(Item(o.getString("id"), o.getString("name"), o.optString("mime", "application/octet-stream"), o.optLong("size", -1), text))
+                fun str(k: String): String? = if (o.has(k) && !o.isNull(k)) o.getString(k) else null
+                list.add(Item(o.getString("id"), o.optString("name"), o.optString("mime", "application/octet-stream"), o.optLong("size", -1), text,
+                    str("conv"), o.optInt("cn", 0), str("err")))
             }
             // Tessa Win v27+: cihazın bağlı olduğu ağın adı
             State.net = if (j.has("net") && !j.isNull("net")) j.getString("net") else ""
@@ -425,6 +429,71 @@ object Net {
             if (c.responseCode == 404) return false
             check(c)
             return true
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** PC'nin yapabildiği dönüşümler (Tessa Win v30+). */
+    class Caps(val targets: Set<String>, val max: Long)
+    /** PC dönüştürmeyi bilmiyor (eski Tessa Win): "PC'yi güncelle". */
+    class OldPcException : IOException("PC'deki Tessa eski: PC'de Ayarlar > Güncelle")
+
+    private fun errText(c: HttpURLConnection): String =
+        try { c.errorStream?.bufferedReader()?.readText()?.trim().orEmpty() } catch (e: Exception) { "" }
+
+    fun caps(host: String, token: String): Caps {
+        val c = open(host, "/caps", "GET", token, 15000)
+        try {
+            if (c.responseCode == 404) throw OldPcException()
+            check(c)
+            val j = JSONObject(c.inputStream.bufferedReader().readText())
+            val a = j.optJSONArray("targets")
+            val set = HashSet<String>()
+            if (a != null) for (i in 0 until a.length()) set.add(a.getString(i))
+            return Caps(set, j.optLong("max", 2L * 1024 * 1024 * 1024))
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /**
+     * Dönüştürme isteğinin bir dosyası (iş [job], [n] dosyanın [i]'ncisi). Son dosya gelince PC dönüştürmeye başlar,
+     * sonuç poll ile (conv = job) gelir. Hata olursa PC'nin Türkçe mesajıyla IOException.
+     */
+    fun convert(host: String, token: String, job: String, i: Int, n: Int, name: String, to: String, opts: Map<String, String>,
+                size: Long, source: () -> InputStream, onProgress: ((Long) -> Unit)? = null) {
+        val q = StringBuilder("/convert?job=$job&i=$i&n=$n&name=${enc(name)}&to=${enc(to)}")
+        for ((k, v) in opts) q.append("&").append(k).append("=").append(enc(v))
+        val c = open(host, q.toString(), "POST", token, 120000)
+        c.doOutput = true
+        c.setFixedLengthStreamingMode(size)
+        try {
+            try {
+                c.outputStream.use { out ->
+                    source().use { inp ->
+                        val buf = ByteArray(65536)
+                        var sent = 0L
+                        while (true) {
+                            val r = inp.read(buf)
+                            if (r < 0) break
+                            out.write(buf, 0, r)
+                            sent += r
+                            onProgress?.invoke(sent)
+                        }
+                    }
+                }
+            } catch (e: IOException) {
+                // PC isteği gövde bitmeden reddettiyse (ör. 413) asıl sebep yanıtta
+                val code = try { c.responseCode } catch (x: Exception) { -1 }
+                if (code == 404) throw OldPcException()
+                if (code in 400..499) throw IOException(errText(c).ifEmpty { "HTTP $code" })
+                throw e
+            }
+            val code = c.responseCode
+            if (code == 404) throw OldPcException()
+            if (code == 401) throw AuthException()
+            if (code in 400..599) throw IOException(errText(c).ifEmpty { "HTTP $code" })
         } finally {
             c.disconnect()
         }

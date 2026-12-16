@@ -57,6 +57,25 @@
             </intent-filter>
         </activity>
 
+        <!-- Dönüştür ekranı; Paylaş menüsünde "Tessa ile dönüştür" olarak da görünür -->
+        <activity
+            android:name=".ConvertActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:exported="true"
+            android:label="Tessa ile dönüştür"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
         <!-- Kalıcı bildirimdeki "Dosya gönder": dosya seçtirip PC'ye yollar, sonra kapanır -->
         <activity
             android:name=".SendActivity"

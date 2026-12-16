@@ -436,6 +436,12 @@ class MainActivity : Activity() {
         r2.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             .also { it.topMargin = dp(8) }
         grid.addView(r2)
+        val r3 = row(bigButton("Dönüştür", "PDF, resim, Office, ses, video") {
+            startActivity(Intent(this, ConvertActivity::class.java))
+        })
+        r3.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .also { it.topMargin = dp(8) }
+        grid.addView(r3)
         col.addView(grid)
 
         // Aktarım: yüzde, hız, kalan süre, iptal
@@ -668,6 +674,7 @@ class MainActivity : Activity() {
         val time = SimpleDateFormat(if (compact) "d MMM HH:mm" else "HH:mm", Locale("tr")).format(Date(e.time))
         val meta = ArrayList<String>()
         meta.add(time)
+        if (e.conv) meta.add("Dönüştürüldü")
         if (e.isText) meta.add("Metin · dokun: kopyala") else if (e.size >= 0) meta.add(History.fmtSize(e.size))
         if (gone) meta.add(if (e.incoming) "silindi" else "silindi ya da erişilemiyor")
         val sub = label(meta.joinToString(" · "), 12f, false, if (gone) cRedText else cSub)

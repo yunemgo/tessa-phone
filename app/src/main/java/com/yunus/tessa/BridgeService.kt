@@ -303,13 +303,22 @@ class BridgeService : Service() {
             Net.ack(host, token, item.id)
             return
         }
+        // Dönüştürme isteğinin sonucu (Tessa Win v30+): hata ise dosya yok; iptal edilen işin sonucu kaydedilmez
+        val conv = item.conv
+        if (conv != null && (item.err != null || Conv.isCanceled(conv))) {
+            item.err?.let { Conv.onRemoteError(conv, it) }
+            done.add(item.id)
+            if (done.size > 200) done.remove(done.first())
+            Net.ack(host, token, item.id)
+            return
+        }
         var saved: android.net.Uri? = null
         // Uygulamadaki aktarım kartı her boyutta; ilerleme bildirimi sadece 100 MB ve üstünde
         val big = item.size >= Xfer.BIG
         Xfer.begin(this, false, item.name, item.size, false, big)
         try {
             Net.download(host, token, item.id) { input ->
-                saved = Store.save(this, item.name, item.mime, CountingInput(this, input))
+                saved = Store.save(this, item.name, item.mime, CountingInput(this, input), videoToMovies = conv == null)
             }
         } catch (e: Net.CancelledException) {
             // Kullanıcı iptal etti: PC'deki kopya da düşsün, tekrar denenmesin
@@ -327,12 +336,13 @@ class BridgeService : Service() {
         val u = saved ?: throw IOException("kaydedilemedi")
         if (running) Xfer.finish(this, true, "") else Xfer.clear(this)
         try {
-            History.add(this, true, item.name, item.mime, item.size, u.toString())
+            History.add(this, true, item.name, item.mime, item.size, u.toString(), null, conv = conv != null)
         } catch (x: Exception) {
         }
         // Dosya kaydedildi; uygulama kapatıldıysa bildirim çubuğuna bir şey koyma
         val alerted = running && Notif.incomingAlerts(this)
-        if (running) Store.notifyReceived(this, item.name, item.mime, u)
+        if (conv != null) Conv.onRemoteResult(conv, item.name, item.mime, u, item.cn)
+        if (running) Store.notifyReceived(this, item.name, item.mime, u, if (conv != null) "Dönüştürüldü" else "PC'den geldi")
         // Bildirim kullanıcıya ulaşamadıysa uygulama açılınca özet gösterilsin; hata kaydı/ack'i bozmasın
         if (!alerted) {
             try {

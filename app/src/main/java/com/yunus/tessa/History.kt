@@ -23,7 +23,9 @@ object History {
         val mime: String,
         val size: Long,
         val uri: String?,
-        val text: String?
+        val text: String?,
+        /** Dönüştürmenin sonucu (telefonda ya da PC'de). */
+        val conv: Boolean = false
     ) {
         val isText: Boolean get() = text != null
         val isMedia: Boolean get() = text == null && (mime.startsWith("image/") || mime.startsWith("video/"))
@@ -51,7 +53,8 @@ object History {
                             o.getLong("id"), o.optLong("t"), o.optBoolean("in"), o.optString("n"), o.optString("m"),
                             o.optLong("s", -1),
                             if (o.has("u") && !o.isNull("u")) o.getString("u") else null,
-                            if (o.has("x") && !o.isNull("x")) o.getString("x") else null
+                            if (o.has("x") && !o.isNull("x")) o.getString("x") else null,
+                            o.optBoolean("c", false)
                         )
                     )
                 }
@@ -68,6 +71,7 @@ object History {
             val o = JSONObject().put("id", e.id).put("t", e.time).put("in", e.incoming).put("n", e.name).put("m", e.mime).put("s", e.size)
             if (e.uri != null) o.put("u", e.uri)
             if (e.text != null) o.put("x", e.text)
+            if (e.conv) o.put("c", true)
             a.put(o)
         }
         try {
@@ -83,14 +87,14 @@ object History {
     }
 
     /** Kayıt ekler, kaydın numarasını döner. */
-    fun add(ctx: Context, incoming: Boolean, name: String, mime: String, size: Long, uri: String?, text: String? = null): Long {
+    fun add(ctx: Context, incoming: Boolean, name: String, mime: String, size: Long, uri: String?, text: String? = null, conv: Boolean = false): Long {
         val c = ctx.applicationContext
         synchronized(lock) {
             val list = load(c)
             var id = System.currentTimeMillis()
             if (id <= lastId) id = lastId + 1
             lastId = id
-            list.add(Entry(id, System.currentTimeMillis(), incoming, name, mime, size, uri, text))
+            list.add(Entry(id, System.currentTimeMillis(), incoming, name, mime, size, uri, text, conv))
             while (list.size > MAX) list.removeAt(0)
             save(c, list)
             return id
